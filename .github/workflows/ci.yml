@@ -49,7 +49,11 @@ jobs:
           sleep 3
           systemctl --user is-active hobb-watch.service
           hobb health || true
-          hobb run --mem 200M -- python3 -c 'print("small job ran")'
+          # A CI step runs inside the runner's own service, whose processes hobb leaves alone.
+          # A scope of the user's own is what a login shell has.
+          hobb() { systemd-run --user --scope --quiet "$HOME/.local/bin/hobb" "$@"; }
+          hobb run --mem 200M -- python3 -c 'print("small job ran")' 2>&1 | tee small.txt
+          ! grep -q 'without a budget' small.txt
           if hobb run --mem 200M -- python3 -c 'x = bytearray(600 << 20); print("not capped")' > out.txt 2>&1; then
             cat out.txt; exit 1
           fi
@@ -94,7 +98,10 @@ jobs:
           if ($out -notmatch "$($server.Id)") { throw 'hobb port did not find the server' }
           hobb ps --all
           if ($LASTEXITCODE -ne 0) { throw 'hobb ps failed' }
+          # hobb refuses to kill what belongs to the worktree it runs in, so ask from elsewhere.
+          Push-Location $env:TEMP
           hobb kill :3123 --yes
+          Pop-Location
           Start-Sleep 2
           if (-not $server.HasExited) { throw 'hobb kill did not stop the server' }
           powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall

@@ -123,8 +123,8 @@ jobs ourselves, so they favour what hobb is built for. The watcher takes about
 It is young. It runs on its author's server, where capping and archiving have
 worked in real sessions. Slowing a CPU hog without being asked has so far run only
 in tests and dry runs. Claude Code and Codex have used it for real work; the other
-agents named above have not. The Windows commands have not been tested since
-`hobb run` was added, and macOS has not been tried.
+agents named above have not. Every change is tested on Linux and Windows, with a real
+install on each. macOS has not been tried.
 
 ## Privacy
 

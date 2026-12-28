@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Builds hobb into ~/.local/bin and, when asked, runs its watcher as a
-# systemd service. It never edits ~/.claude.
+# systemd service. With --all it also has each agent here set up: Claude Code
+# through its own plugin command, the others through hobb connect.
 set -euo pipefail
 
 usage() {
 	cat <<'EOF'
-usage: ./install.sh [--watcher [--archive-after <duration>] | --uninstall] [--dry-run]
+usage: ./install.sh [--all | --watcher] [--archive-after <duration>] [--dry-run]
+       ./install.sh --uninstall [--dry-run]
   (nothing)    build hobb into ~/.local/bin
   --watcher    also install and start the watcher as a systemd service
+  --all        --watcher, and set up the agents found here: the plugin for Claude
+               Code, a skill and a short note for the others
   --archive-after <duration>
-               with --watcher: archive sessions unused this long (at least 1h),
+               with --watcher or --all: archive sessions unused this long (at least 1h),
                or 0 to archive nothing; give it on each run
   --uninstall  stop and remove that service and the binary; state is kept
   --dry-run    print each step and change nothing
@@ -21,12 +25,13 @@ die() {
 	exit 1
 }
 
-watcher=0 uninstall=0 dry=0 after=
+watcher=0 all=0 uninstall=0 dry=0 after=
 while (($#)); do
 	arg=$1
 	shift
 	case $arg in
 	--watcher) watcher=1 ;;
+	--all) all=1 watcher=1 ;;
 	--archive-after | --archive-after=*)
 		if [[ $arg == *=* ]]; then
 			after=${arg#*=}
@@ -236,6 +241,21 @@ install_watcher() {
 	fi
 }
 
+# Each step may fail without undoing the rest: hobb works without it.
+connect_agents() {
+	plugin=0
+	if command -v claude >/dev/null; then
+		if run claude plugin marketplace add "$repo" </dev/null && run claude plugin install hobb@hobb </dev/null; then
+			plugin=1
+		else
+			echo "note: the Claude Code plugin was not installed; see above, then run the two commands below"
+		fi
+	else
+		echo "Claude Code was not found, so its plugin was not installed."
+	fi
+	run "$bin" connect --yes || echo "note: 'hobb connect --yes' did not finish; run it again"
+}
+
 next_steps() {
 	echo
 	case :${PATH:-}: in
@@ -243,8 +263,13 @@ next_steps() {
 	*) echo "$bindir is not on your PATH. Add this to your shell profile: export PATH=\"$bindir:\$PATH\"" ;;
 	esac
 	echo "Next:"
-	echo "  claude plugin marketplace add \"$repo\""
-	echo "  claude plugin install hobb@hobb"
+	if ((plugin)); then
+		echo "  Restart Claude Code, or start a new session, so that it loads the plugin."
+		echo "  Keep $repo: the plugin is read from there."
+	else
+		echo "  claude plugin marketplace add \"$repo\""
+		echo "  claude plugin install hobb@hobb"
+	fi
 	echo "  In default permission mode, also allow in your settings: Bash($bin enter:*) and Bash(exit 75)"
 	if ((watcher)); then
 		return
@@ -275,6 +300,8 @@ remove() {
 		echo "left $bin alone: it is not a hobb build that Go can name. Remove it yourself if it should go."
 		left=1
 	elif [[ -e $bin ]]; then
+		# Only the binary knows what it told the other agents.
+		run "$bin" connect --remove --yes || echo "note: 'hobb connect --remove --yes' did not finish"
 		run rm -f "$bin"
 	else
 		echo "no binary at $bin"
@@ -309,10 +336,13 @@ fi
 if foreign_bin; then
 	die "$bin is not a hobb build (a link, a folder or another program, or Go is missing); move it away and run this again"
 fi
-new='' new_unit=''
+new='' new_unit='' plugin=0
 trap 'rm -f ${new:+"$new"} ${new_unit:+"$new_unit"}' EXIT
 others
 install_binary
+if ((all)); then
+	connect_agents
+fi
 if ((watcher)); then
 	install_watcher
 fi

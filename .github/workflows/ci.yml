@@ -44,7 +44,8 @@ jobs:
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
           for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
-          ./install.sh --watcher
+          ./install.sh --all
+          test -s "$HOME/.agents/skills/hobb/SKILL.md"
           export PATH="$HOME/.local/bin:$PATH"
           sleep 3
           systemctl --user is-active hobb-watch.service

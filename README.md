@@ -48,8 +48,43 @@ at night while everyone sleeps.
 
 ## Install
 
-You need Linux with systemd, [Go](https://go.dev/dl/) 1.27 or later, and Claude
-Code for the plugin.
+You need Linux with systemd and [Go](https://go.dev/dl/) 1.27 or later.
+
+**One command** sets up everything:
+
+```bash
+git clone https://github.com/Erioluwa-dev/hobb.git ~/hobb && ~/hobb/install.sh --all
+```
+
+It builds hobb into `~/.local/bin`, starts the watcher, installs the Claude Code plugin,
+and teaches the other agents it finds, such as Codex, to use hobb. Then start a new
+Claude Code session. Keep the `~/hobb` folder, as the plugin is read from there. To see
+each step first, add `--dry-run`.
+
+**Or let Claude Code do it.** Paste this:
+
+```text
+Install hobb on this machine for me: https://github.com/Erioluwa-dev/hobb
+
+1. Read the README. Check that this is Linux with systemd and that Go 1.27 or
+   later is installed. If something is missing, tell me and ask before you install it.
+2. Clone the repo to ~/hobb and run `~/hobb/install.sh --all --dry-run`. Tell me in a
+   few plain sentences what it will change, and that the watcher stops Claude sessions
+   unused for 12 hours (they can be resumed). Ask if I want that, a longer time
+   (`--archive-after 720h`) or none (`--archive-after 0`).
+3. After my yes, run `~/hobb/install.sh --all` with my choice. Do not use sudo.
+4. Check it with `hobb health`, `hobb budget` and `hobb agents`.
+5. Run `hobb connect` and tell me which other coding agents it found (Codex,
+   Gemini CLI, OpenCode and so on). Ask if I want hobb's tools in them as well, and run
+   the commands it prints for the ones I choose. For an agent it does not know, show
+   me the note it prints and where that agent keeps its instructions.
+6. Tell me to start a new Claude Code session, and how to undo all of this.
+```
+
+The same prompt works in another agent that can run shell commands, such as Codex.
+
+<details>
+<summary>Step by step instead</summary>
 
 ```bash
 git clone https://github.com/Erioluwa-dev/hobb.git
@@ -57,7 +92,10 @@ cd hobb
 ./install.sh --watcher                  # build into ~/.local/bin and start the watcher
 claude plugin marketplace add "$PWD"
 claude plugin install hobb@hobb
+hobb connect --yes                      # teach the other agents here
 ```
+
+</details>
 
 To look before it acts, run `./install.sh` without `--watcher`, then
 `hobb watch --act --dry-run`. The first check for unused sessions comes
@@ -107,7 +145,7 @@ for the rest nothing happens by itself. In a sandbox such as Codex's,
 | Capping of heavy commands | set `HOBB_ENTER=off` where Claude Code runs |
 | Archiving | `./install.sh --watcher --archive-after 0`, or a longer time such as `720h`; give it on each rerun |
 | Archiving of one folder or session | `hobb archive keep <folder or session id>` |
-| The watcher and the program | `./install.sh --uninstall` |
+| The watcher, the program, and what other agents were told | `./install.sh --uninstall` |
 | Hooks, skill and MCP tools | `claude plugin uninstall hobb@hobb` |
 
 ## How well it works

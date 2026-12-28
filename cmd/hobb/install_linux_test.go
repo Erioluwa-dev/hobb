@@ -239,6 +239,45 @@ func TestInstallWatcherService(t *testing.T) {
 	}
 }
 
+func TestInstallAllSetsUpTheAgentsThatAreHere(t *testing.T) {
+	i := newInstaller(t, "0")
+	calls, fakes := filepath.Join(i.root, "claude.log"), filepath.Join(i.root, "fakes")
+	fake := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(fakes, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake("claude", `echo "$*" >> "`+calls+`"`)
+	fake("codex", "exit 0")
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i.must("--dry-run", "--all")
+	empty(t, i.home)
+	if _, err := os.Stat(calls); err == nil {
+		t.Error("a dry run called claude")
+	}
+	wants(t, i.must("--all"), "Restart Claude Code")
+	if got, want := read(t, calls), "plugin marketplace add "+repo+"\nplugin install hobb@hobb\n"; got != want {
+		t.Errorf("claude was asked %q, want %q", got, want)
+	}
+	skill, codex := filepath.Join(i.home, ".agents/skills/hobb/SKILL.md"), filepath.Join(i.home, ".codex/AGENTS.md")
+	wants(t, read(t, codex), "hobb run")
+	wants(t, read(t, skill), "name: hobb")
+	wants(t, strings.Join(i.changes(), "\n"), "restart hobb-watch.service")
+	// A plugin that cannot be installed holds up nothing else.
+	fake("claude", "exit 1")
+	wants(t, i.must("--all"), "was not installed", "claude plugin install hobb@hobb")
+	i.must("--uninstall")
+	for _, f := range []string{skill, codex, i.bin} {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("%s is still there", f)
+		}
+	}
+}
+
 func TestInstallLeavesAnotherHobbServiceAlone(t *testing.T) {
 	i := newInstaller(t, "0", "FAKE_RUNNING=hobb-agent.service loaded active running Hobb agent\n")
 	out := i.must("--watcher")

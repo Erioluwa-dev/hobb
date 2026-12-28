@@ -37,6 +37,26 @@ jobs:
         run: go test -count=1 ./...
       - name: Test with race detector
         run: go test -race -count=1 ./...
+      - name: Install as a normal user, then cap a job
+        run: |
+          sudo swapoff -a
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          for i in $(seq 20); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          ./install.sh --watcher
+          export PATH="$HOME/.local/bin:$PATH"
+          sleep 3
+          systemctl --user is-active hobb-watch.service
+          hobb health || true
+          hobb run --mem 200M -- python3 -c 'print("small job ran")'
+          if hobb run --mem 200M -- python3 -c 'x = bytearray(600 << 20); print("not capped")' > out.txt 2>&1; then
+            cat out.txt; exit 1
+          fi
+          cat out.txt
+          ! grep -q '^not capped' out.txt
+          ./install.sh --uninstall
+          test ! -e "$HOME/.local/bin/hobb"
       - name: Self-test test guard
         run: python3 scripts/check_tests_test.py
       - name: Guard against weakened tests
@@ -55,3 +75,27 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -count=1 ./...
+      - name: Install, use and uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'install failed' }
+          $dest = Join-Path $env:LOCALAPPDATA 'Programs\hobb'
+          $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($user -split ';') -notcontains $dest) { throw 'not on the user PATH' }
+          $env:Path = "$dest;$env:Path"
+          hobb help
+          if ($LASTEXITCODE -ne 0) { throw 'hobb help failed' }
+          $server = Start-Process node -PassThru -ArgumentList '-e', 'require(''http'').createServer().listen(3123)'
+          Start-Sleep 4
+          $out = hobb port 3123 | Out-String
+          Write-Host $out
+          if ($out -notmatch "$($server.Id)") { throw 'hobb port did not find the server' }
+          hobb ps --all
+          if ($LASTEXITCODE -ne 0) { throw 'hobb ps failed' }
+          hobb kill :3123 --yes
+          Start-Sleep 2
+          if (-not $server.HasExited) { throw 'hobb kill did not stop the server' }
+          powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+          if (Test-Path $dest) { throw 'uninstall left files' }

@@ -105,7 +105,8 @@ func TestOwnerBrokenRepoIsError(t *testing.T) {
 	if err == nil || o != nil {
 		t.Fatalf("broken repo: owner %+v err %v, want an error", o, err)
 	}
-	if !strings.Contains(err.Error(), "not a git repository") {
+	// Newer git says "gitfile does not point to a valid repository".
+	if !strings.Contains(err.Error(), "fatal: ") {
 		t.Fatalf("error should carry git's stderr, got %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -33,8 +34,10 @@ func TestSaveJSONPermissionsAndNoTempFile(t *testing.T) {
 			t.Errorf("%s mode = %04o, want %04o", path, got, want)
 		}
 	}
-	checkMode(dir, 0o700)
-	checkMode(path, 0o600)
+	if runtime.GOOS != "windows" { // which has no such modes
+		checkMode(dir, 0o700)
+		checkMode(path, 0o600)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)

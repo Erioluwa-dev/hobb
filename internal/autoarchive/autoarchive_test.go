@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -212,6 +213,9 @@ func TestEveryRuleRefuses(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
+			if name == "kept folder" && runtime.GOOS == "windows" {
+				t.Skip("/work is not an absolute path there, and archiving runs on Linux only")
+			}
 			w := quiet(t)
 			c.change(w)
 			id := idA

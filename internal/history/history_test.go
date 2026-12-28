@@ -2,7 +2,7 @@ package history
 
 import (
 	"math"
-	"path/filepath"
+	"path"
 	"testing"
 	"time"
 	"unsafe"
@@ -15,7 +15,7 @@ var t0 = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 var testKey = []byte("0123456789abcdef0123456789abcdef")
 
 // repo is the project of a folder one level below it.
-func repo(cwd string) string { return filepath.Dir(cwd) }
+func repo(cwd string) string { return path.Dir(cwd) }
 
 func rec() *Recorder { return NewRecorder(testKey, repo, 90*time.Second, time.Time{}) }
 

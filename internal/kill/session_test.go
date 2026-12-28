@@ -49,7 +49,8 @@ func TestSessionTargetsItsGroupsInAnyState(t *testing.T) {
 func TestSessionWaivesOwnWorktreeAndAgeRule(t *testing.T) {
 	// Young, in the worktree hobb runs from, killed with --yes and no
 	// --older-than: every one of these would stop a bulk kill.
-	g := inSession(group(model.Orphaned, `C:\src\app`, time.Minute, proc(20, 1, 1), proc(21, 20, 1)), sid)
+	g := inSession(group(model.Orphaned, wtA, time.Minute, proc(20, 1, 1), proc(21, 20, 1)), sid)
+	g.SessionProven = true
 	k := newKiller(g)
 	var out bytes.Buffer
 	code := Run([]model.Group{g}, Options{Target: BySession, Session: sid, Yes: true}, ctx(),

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -24,7 +25,8 @@ func TestHooksPrintNamesTheRulesBesideTheJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range []string{"Bash(" + exe + " enter:*)", "Bash(exit 75)"} {
-		if !strings.Contains(errOut.String(), w) {
+		// Quoted as in the settings file, where a Windows path doubles its backslashes.
+		if !strings.Contains(errOut.String(), strconv.Quote(w)) {
 			t.Errorf("%q lacks %q", &errOut, w)
 		}
 	}

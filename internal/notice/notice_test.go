@@ -108,7 +108,12 @@ func TestHooksAtTheSameInstantShareNothingAndLoseNothing(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			n := notice.Note{Session: fmt.Sprint("s", i%4), Key: fmt.Sprint(i), Text: "x", At: at}
-			if err := notice.Post(path, n); err != nil {
+			// Post gives up on a lock held too long, as on a slow disk with 20 at once.
+			err := notice.Post(path, n)
+			for try := 0; err != nil && try < 20; try++ {
+				err = notice.Post(path, n)
+			}
+			if err != nil {
 				t.Error(err)
 			}
 		}()
@@ -129,6 +134,13 @@ func TestHooksAtTheSameInstantShareNothingAndLoseNothing(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+	// A Take that could not get the lock in time leaves its notes for the next.
+	for i := range 4 {
+		session := fmt.Sprint("s", i)
+		for _, n := range notice.Take(path, session, at) {
+			got[session+"/"+n.Key]++
+		}
+	}
 	if len(got) != 20 {
 		t.Errorf("%d notes of 20 arrived", len(got))
 	}

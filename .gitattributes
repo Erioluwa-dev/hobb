@@ -1,0 +1,2 @@
+# Scripts and the skill must keep LF, also in a Windows checkout.
+* text=auto eol=lf

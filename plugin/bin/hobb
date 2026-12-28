@@ -1,0 +1,31 @@
+#!/bin/sh
+# hobb-shim: the plugin's way to the installed binary. This comment's first
+# word is how one copy of the shim knows another, so none runs itself.
+
+# Only full paths the user controls, and nothing found through PATH, neither the
+# binary nor a tool to look at it with: a project can put its own folders there.
+# exec, so the hook's parent stays the agent and the binary names itself.
+try() {
+	case $1 in /*) ;; *) return 1 ;; esac
+	[ -f "$1" ] && [ -x "$1" ] || return 1
+	[ "$1" -ef "$0" ] && return 1
+	second=
+	{ read -r second && read -r second; } 2>/dev/null <"$1"
+	case $second in '# hobb-shim'*) return 1 ;; esac
+	exec "$@"
+}
+
+run() {
+	bin=$1
+	shift
+	try "$bin" "$@"
+}
+
+run "${HOBB_BIN-}" "$@"
+run "${HOME:+$HOME/.local/bin/hobb}" "$@"
+run /usr/local/bin/hobb "$@"
+
+# A missing hobb must never get in an agent's way.
+[ "${1-}" = hook ] && exit 0
+echo "hobb: not installed; run ./install.sh in a hobb checkout, or set HOBB_BIN to the full path of the binary" >&2
+exit 127

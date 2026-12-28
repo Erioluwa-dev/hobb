@@ -1,0 +1,14 @@
+{
+  "name": "hobb",
+  "description": "hobb: which agent owns what on this machine, and keeping it usable.",
+  "owner": {
+    "name": "Erioluwa-dev"
+  },
+  "plugins": [
+    {
+      "name": "hobb",
+      "source": "./plugin",
+      "description": "Hooks, MCP tools and a short skill, so agents use hobb without being told."
+    }
+  ]
+}

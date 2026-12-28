@@ -1,0 +1,333 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"os/signal"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/Erioluwa-dev/hobb/internal/heavy"
+	"github.com/Erioluwa-dev/hobb/internal/label"
+	"github.com/Erioluwa-dev/hobb/internal/platform"
+	"github.com/Erioluwa-dev/hobb/internal/scope"
+)
+
+const (
+	runWait  = 90 * time.Second
+	runLeast = 64 << 20
+	// A shorter job says too little about what the next one needs.
+	hintAfter = 10 * time.Second
+	hintFrom  = 1 << 30
+)
+
+// budgeter is the part of scope.Entrance the commands need.
+type budgeter interface {
+	Caller(getenv func(string) string) (session, agent string)
+	Start(pid int32, r scope.Request, waiting func(scope.Budget)) (scope.Job, error)
+	Outside(r scope.Request) (string, bool)
+	Await(pid int32, asked string, wait time.Duration, waiting func(scope.Budget)) (scope.Job, error)
+	Budget(look time.Duration) (scope.Budget, error)
+}
+
+type runner struct {
+	budgeter
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	terminal       bool // ^C reaches the command without us
+	// become replaces this program, and only returns when it cannot.
+	become func(path string, args []string) error
+}
+
+func runJobCmd(args []string, stdout, stderr io.Writer) int {
+	return runner{scope.New(), os.Stdin, stdout, stderr, platform.StdinIsTerminal(), become}.run(args)
+}
+
+// run runs a command once it is its turn. Whatever goes wrong with hobb itself,
+// the command runs once; only a refusal keeps it from running.
+func (r runner) run(args []string) int {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	fs.SetOutput(r.stderr)
+	mem := fs.String("mem", "", "memory the job needs, such as 3G or 800M; also its cap")
+	most := fs.String("max", "", "memory it may grow to, when that can be more than --mem")
+	cpus := fs.Int("cpus", 1, "cores the job keeps busy")
+	expect := fs.Duration("for", 0, "how long it will take, as a hint to others")
+	wait := fs.Duration("wait", runWait, "how long to wait for room")
+	session := fs.String("session", "", "who asks; default: found by itself")
+	outside := fs.String(scope.OutsideFlag[2:], "", "used by hobb itself")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	usageErr := func(format string, a ...any) int {
+		fmt.Fprintf(r.stderr, "hobb run: "+format+"\n", a...)
+		return 2
+	}
+	req := scope.Request{CPUs: *cpus, For: *expect, Wait: *wait}
+	if *mem != "" {
+		n, err := parseSize(*mem)
+		if err != nil {
+			return usageErr("%v", err)
+		}
+		req.Memory = n
+	}
+	if *most != "" {
+		n, err := parseSize(*most)
+		if err != nil {
+			return usageErr("%v", err)
+		}
+		if req.Max = n; n < req.Memory {
+			return usageErr("--max is not less than --mem")
+		}
+	}
+	switch {
+	case fs.NArg() == 0:
+		return usageErr("no command; write hobb run [--mem 3G] [--cpus 2] -- <command>")
+	case *cpus < 1 || *wait < 0 || *expect < 0:
+		return usageErr("--cpus is at least 1, and --wait and --for are not negative")
+	case *session != "" && !scope.Valid(*session):
+		return usageErr("--session takes 8 to 64 letters, digits and dashes")
+	}
+	// Before the wait: a command that is not there needs no room.
+	path, err := exec.LookPath(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintf(r.stderr, "hobb run: %v\n", err)
+		if errors.Is(err, os.ErrPermission) {
+			return 126
+		}
+		return 127
+	}
+	started := heavy.Program(fs.Args())
+	if len(started) == 0 {
+		started = fs.Args()
+	}
+	req.Label = label.From(strings.Join(started, " "))
+	job, err := r.start(req, *session, *outside)
+	if errors.Is(err, scope.ErrNoManager) && *outside == "" {
+		// Probably in an agent's sandbox: ask the watcher, by what our command
+		// line says.
+		if asked, ok := r.Outside(r.request(req, *session)); ok {
+			if exe, xerr := os.Executable(); xerr == nil {
+				again := []string{"hobb", "run", scope.OutsideFlag, asked, "--wait", wait.String(), "--cpus", strconv.Itoa(*cpus), "--"}
+				_ = r.become(exe, append(again, fs.Args()...))
+			}
+		}
+	}
+	var refused *scope.Refusal
+	if errors.As(err, &refused) {
+		fmt.Fprintf(r.stderr, "hobb: NOT started: %s. `hobb budget` shows who holds what; ask for less, or wait longer in the background with --wait 1h\n", refused.Short)
+		return exitNoRoom
+	}
+	if err != nil {
+		fmt.Fprintf(r.stderr, "hobb: running without a budget: %v\n", err)
+		if *outside != "" {
+			// Our command line still asks, and a late answer would move only us.
+			_ = r.become(path, fs.Args())
+		}
+	}
+	cmd := exec.Command(path, fs.Args()[1:]...)
+	cmd.Args[0] = fs.Arg(0)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = r.stdin, r.stdout, r.stderr
+	if err == nil {
+		cmd.Env = append(os.Environ(), fmt.Sprintf("HOBB_CPUS=%d", job.CPUs), fmt.Sprintf("HOBB_MEMORY=%d", job.Memory))
+	}
+	return r.child(cmd, job, err == nil && !job.Nested)
+}
+
+func (r runner) request(req scope.Request, session string) scope.Request {
+	req.Session, req.Agent = r.Caller(os.Getenv)
+	if session != "" {
+		req.Session = session
+	}
+	return req
+}
+
+func (r runner) start(req scope.Request, session, outside string) (job scope.Job, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("a fault in hobb: %v", p)
+		}
+	}()
+	asked := time.Now()
+	waited := false
+	tell := func(b scope.Budget) {
+		waited = true
+		fmt.Fprintf(r.stderr, "hobb: waiting for room, at most %s; %s\n", req.Wait, freeNow(b))
+		for _, u := range b.Holding {
+			fmt.Fprintf(r.stderr, "hobb:   held: %s\n", u.Line(time.Now()))
+		}
+	}
+	if outside != "" {
+		job, err = r.Await(int32(os.Getpid()), outside, req.Wait, tell)
+	} else {
+		job, err = r.Start(int32(os.Getpid()), r.request(req, session), tell)
+	}
+	if err == nil && waited {
+		fmt.Fprintf(r.stderr, "hobb: started after %s\n", time.Since(asked).Round(time.Second))
+	}
+	return job, err
+}
+
+// child runs cmd to its end, passes signals on and answers with its exit code.
+func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool) int {
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
+	defer signal.Stop(signals)
+	// Killed outright we can pass nothing on, and the command must not stay behind.
+	runtime.LockOSThread() // the kernel goes by the thread that starts it
+	defer runtime.UnlockOSThread()
+	dieWithUs(cmd)
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(r.stderr, "hobb run: %v\n", err)
+		return 126
+	}
+	began, peak, done := time.Now(), atomic.Uint64{}, make(chan struct{})
+	go func() {
+		look := time.NewTicker(time.Second)
+		defer look.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case s := <-signals:
+				if !r.terminal || s != os.Interrupt && s != syscall.SIGQUIT {
+					_ = cmd.Process.Signal(s) // it may have ended just now
+				}
+			case <-look.C:
+				if n, err := job.Used(); measured && err == nil {
+					peak.Store(max(peak.Load(), n))
+				}
+			}
+		}
+	}()
+	err := cmd.Wait()
+	close(done)
+	if measured {
+		var worked time.Duration
+		if st := cmd.ProcessState; st != nil {
+			worked = st.UserTime() + st.SystemTime()
+		}
+		if h := hint(job, peak.Load(), job.Killed(), time.Since(began), worked); h != "" {
+			fmt.Fprintln(r.stderr, h)
+		}
+	}
+	// Stopped: end the same way, or a service manager takes an ordinary stop for
+	// a failure. Whether we were told too is no question: we may hear it later.
+	if st := cmd.ProcessState; st != nil {
+		if ws, ok := st.Sys().(syscall.WaitStatus); ok && ws.Signaled() && slices.Contains([]syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP}, ws.Signal()) {
+			dieBy(ws.Signal())
+		}
+	}
+	return exitCode(cmd, err)
+}
+
+func exitCode(cmd *exec.Cmd, err error) int {
+	if cmd.ProcessState == nil {
+		return 1
+	}
+	if st, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && st.Signaled() {
+		return 128 + int(st.Signal())
+	}
+	if code := cmd.ProcessState.ExitCode(); code != 0 || err == nil {
+		return code
+	}
+	return 1 // it ended well, but its output could not be passed on
+}
+
+// hint is what the next run of this job should do differently, or "".
+// worked is the CPU time of the command and all it started and waited for.
+func hint(job scope.Job, peak, killed uint64, took, worked time.Duration) string {
+	switch {
+	case killed > 0:
+		return fmt.Sprintf("hobb: a process of this job was killed at the job's own cap of %s: ask for more with --mem or --max, or run it smaller", scope.Size(job.Cap))
+	case took >= hintAfter && peak > 0 && peak < runLeast && worked < took/50:
+		// Less --mem would be the wrong advice: it held a turn for nothing.
+		return fmt.Sprintf("hobb: this job hardly worked itself (up to %s, %s of CPU in %s) but kept %s and %d cpus from others. If it only waits for work done elsewhere, run it without hobb run",
+			scope.Size(peak), worked.Round(100*time.Millisecond), took.Round(time.Second), scope.Size(job.Memory), job.CPUs)
+	case !job.Sized && peak > job.Memory:
+		return fmt.Sprintf("hobb: this job used up to %s but had only %s kept for it: next time ask with --mem %s", scope.Size(peak), scope.Size(job.Memory), roomy(peak))
+	// The peak is of one run, seen once a second: the next may need more, so the
+	// cap stays where it was.
+	case job.Sized && took >= hintAfter && peak > 0 && job.Memory >= hintFrom && peak < job.Memory/2:
+		return fmt.Sprintf("hobb: this job used up to %s of the %s kept for it: --mem %s --max %s would do", scope.Size(peak), scope.Size(job.Memory), roomy(peak), megabytes(max(job.Cap, job.Memory)))
+	}
+	return ""
+}
+
+func megabytes(n uint64) string { return fmt.Sprintf("%dM", n>>20) }
+
+// roomy is a size to ask for after a peak: a fifth more, in steps of 256 MiB.
+func roomy(peak uint64) string {
+	const step = 256
+	return fmt.Sprintf("%dM", (peak/5*6>>20/step+1)*step)
+}
+
+var size = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*([MmGg])(?:[Ii]?[Bb])?$`)
+
+func parseSize(s string) (uint64, error) {
+	m := size.FindStringSubmatch(s)
+	if m == nil {
+		return 0, fmt.Errorf("%q is no size; write 800M or 3G", s)
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	unit := float64(1 << 20)
+	if strings.EqualFold(m[2], "g") {
+		unit = 1 << 30
+	}
+	if n *= unit; err != nil || n < runLeast || n > math.MaxInt64/2 {
+		return 0, fmt.Errorf("%q is not a size a job can have; the least is %s", s, scope.Size(runLeast))
+	}
+	return uint64(n), nil
+}
+
+func freeNow(b scope.Budget) string {
+	return fmt.Sprintf("free now: %d of %d cpus and %s of %s memory", b.Cores, b.CPUs, scope.Size(b.Memory), scope.Size(b.Total))
+}
+
+func budgetCmd(args []string, stdout, stderr io.Writer) int {
+	return budgetWith(args, scope.New(), stdout, stderr)
+}
+
+func budgetWith(args []string, e budgeter, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("budget", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "emit JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintln(stderr, "budget takes only --json")
+		return 2
+	}
+	b, err := e.Budget(scope.Look)
+	if err != nil {
+		fmt.Fprintf(stderr, "hobb: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		return writeJSON(stdout, stderr, b)
+	}
+	now := time.Now()
+	fmt.Fprintln(stdout, freeNow(b))
+	for _, u := range b.Holding {
+		fmt.Fprintf(stdout, "  held: %s, using %s\n", u.Line(now), scope.Size(u.Used))
+	}
+	if b.Unreserved >= runLeast {
+		fmt.Fprintf(stdout, "  heavy jobs that reserved nothing use %s\n", scope.Size(b.Unreserved))
+	}
+	for i, u := range b.Waiting {
+		fmt.Fprintf(stdout, "  waiting, %d in line: %s\n", i+1, u.Line(now))
+	}
+	fmt.Fprintln(stdout, "nothing is reserved by looking; to take it: hobb run --mem <size> --cpus <n> -- <command>")
+	return 0
+}

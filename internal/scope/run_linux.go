@@ -1,0 +1,402 @@
+package scope
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Erioluwa-dev/hobb/internal/engine"
+	"github.com/Erioluwa-dev/hobb/internal/model"
+)
+
+const askEvery = time.Second
+
+// Caller names who asks: the session's id and its agent's kind. An agent that
+// was started by another has the ids of both in its environment, so the nearest
+// one decides which counts.
+func (e Entrance) Caller(getenv func(string) string) (session, agent string) {
+	above, kind, found := e.nearest(0)
+	envs := []string{"HOBB_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"}
+	if kind == "codex" {
+		envs = []string{"HOBB_SESSION", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"}
+	}
+	for _, name := range envs {
+		if id := getenv(name); Valid(id) {
+			return id, kind
+		}
+	}
+	if found {
+		return fmt.Sprintf("%s-%08d", kind, above), kind
+	}
+	return fmt.Sprintf("shell-%08d", os.Getppid()), ""
+}
+
+// nearest is the agent the process below runs under, 0 meaning this process.
+func (e Entrance) nearest(below int32) (pid int32, kind string, ok bool) {
+	snap, err := e.Processes()
+	if err != nil {
+		return 0, "", false
+	}
+	if below == 0 {
+		below = snap.Self()
+	}
+	p, kind, ok := engine.AgentAncestor(snap, below)
+	return p.Pid, kind, ok
+}
+
+// Start waits for r's turn and moves pid, the caller itself, into a scope of its
+// own. waiting is told once, when the job cannot start at once. A *Refusal means
+// the command must not run; after any other error it should run as it is.
+func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error) {
+	if !Valid(r.Session) {
+		return Job{}, errors.New("a session id is 8 to 64 letters, digits and dashes")
+	}
+	group, err := e.Cgroup(pid)
+	if err != nil {
+		return Job{}, err
+	}
+	if l, err := e.peek(); err == nil {
+		for _, g := range l.Grants {
+			if !g.Enter && g.Scope != "" && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
+				return Job{Grant: g, Nested: true}, nil
+			}
+		}
+	}
+	g, pl, err := e.prepare(pid, 0, newName(r.Session), group, r)
+	if err != nil {
+		return Job{}, err
+	}
+	if err := e.wait(&g, pl, r.Wait, waiting); err != nil {
+		return Job{}, err
+	}
+	return e.land(g, pl)
+}
+
+// prepare checks what r asks for the process pid, in cgroup group, and makes it
+// a grant to queue under id. below is the process whose agent counts, 0 for this one.
+func (e Entrance) prepare(pid, below int32, id, group string, r Request) (Grant, place, error) {
+	if err := e.free(group, pid, below); err != nil {
+		return Grant{}, place{}, err
+	}
+	pl, err := e.place()
+	if err != nil {
+		return Grant{}, place{}, err
+	}
+	if most := min(pl.max, less(pl.total, keepFree(pl.total))); r.Memory > most {
+		return Grant{}, place{}, &Refusal{fmt.Sprintf("%s can never fit here: one job can have %s at most", Size(r.Memory), Size(most))}
+	}
+	if r.CPUs > e.CPUs {
+		return Grant{}, place{}, &Refusal{fmt.Sprintf("%d cpus can never fit here: this machine has %d", r.CPUs, e.CPUs)}
+	}
+	start, alive := e.Born(pid)
+	if !alive {
+		return Grant{}, place{}, fmt.Errorf("no process %d", pid)
+	}
+	g := Grant{ID: id, Session: r.Session, Agent: r.Agent, Label: r.Label, Memory: r.Memory, Sized: r.Memory > 0, Cap: r.Memory,
+		CPUs: r.CPUs, Pid: pid, Start: start, Boot: e.Boot(), At: e.Now(), For: r.For}
+	if !g.Sized {
+		// A guess must never kill a job: it is held, but is not the cap.
+		g.Memory, g.Cap = min(e.MinRoom, pl.max), ScopeMax(pl.max)
+	}
+	if r.Max > 0 {
+		g.Cap = max(g.Memory, min(r.Max, pl.max))
+	}
+	return g, pl, nil
+}
+
+// land moves the process of a grant just given into its scope.
+func (e Entrance) land(g Grant, pl place) (Job, error) {
+	if err := e.move(pl, g.ID, g.Pid, uint64(min(g.CPUs*100, 10000)), g.Cap); err != nil {
+		e.forget(g)
+		return Job{}, err
+	}
+	return e.job(g), nil
+}
+
+func (e Entrance) job(g Grant) Job { return Job{Grant: g, dir: filepath.Join(e.CgroupRoot, g.Scope)} }
+
+// free is nil for a process that may be moved. One in a service, or in a unit
+// other than its agent's, belongs there: outside it would escape that unit's
+// limits and outlive its stop.
+func (e Entrance) free(group string, pid, below int32) error {
+	if slices.Contains(strings.Split(group, "/"), e.Slice) {
+		return nil
+	}
+	if agent, _, ok := e.nearest(below); ok {
+		theirs, err := e.Cgroup(agent)
+		if err != nil {
+			return err
+		}
+		if theirs != group {
+			return fmt.Errorf("it has a unit of its own, %s: %w", path.Base(group), ErrLeft)
+		}
+		return nil
+	}
+	if strings.HasSuffix(group, ".service") && !e.detached(group, pid) {
+		return fmt.Errorf("it belongs to %s: %w", path.Base(group), ErrLeft)
+	}
+	return nil
+}
+
+// detached reports whether pid is an agent's although no agent is above it: a
+// loop left in the background loses its parent, but keeps the session's id and
+// stays in the group its agent is in.
+func (e Entrance) detached(group string, pid int32) bool {
+	if len(e.Sessions(pid)) == 0 {
+		return false
+	}
+	snap, err := e.Processes()
+	return err == nil && slices.ContainsFunc(snap.Processes(), func(p model.ProcInfo) bool {
+		theirs, err := e.Cgroup(p.Pid)
+		return err == nil && theirs == group && engine.AgentKind(snap, p) != ""
+	})
+}
+
+// wait queues g until it is granted, and fills in when it was and its scope.
+func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(Budget)) error {
+	told := false
+	for end := e.Now().Add(patience); ; e.Sleep(min(askEvery, end.Sub(e.Now()))) {
+		granted, err := e.ask(g, pl)
+		late := !e.Now().Before(end)
+		switch {
+		case granted:
+			return nil
+		case errors.Is(err, errBusy) && late:
+			// Others hold promises we could not read, so going ahead is no answer.
+			return &Refusal{err.Error()}
+		case err != nil && !errors.Is(err, errBusy):
+			e.forget(*g)
+			return err
+		case late:
+			e.forget(*g)
+			b, _ := e.Budget(0)
+			return &Refusal{fmt.Sprintf("no room for %s and %d cpus within %s; %s and %d cpus are free",
+				Size(g.Memory), g.CPUs, patience, Size(b.Memory), b.Cores)}
+		}
+		if !told && err == nil {
+			told = true
+			if b, err := e.Budget(0); err == nil && waiting != nil {
+				waiting(b)
+			}
+		}
+	}
+}
+
+// errTaken says that another process has the id.
+var errTaken = errors.New("another process made this request")
+
+// ask looks once, and takes the place when it is g's turn. A place that g's
+// process was given before is that place, not a second one.
+func (e Entrance) ask(g *Grant, pl place) (granted bool, err error) {
+	err = e.locked(func(l *ledger) (bool, error) {
+		for _, h := range l.Grants {
+			if h.ID == g.ID && !h.by(*g) {
+				return false, errTaken
+			} else if h.ID == g.ID {
+				granted, *g = true, h
+				return false, nil
+			}
+		}
+		if slices.ContainsFunc(l.Waiting, func(w Waiter) bool { return w.ID == g.ID && !w.by(*g) }) {
+			return false, errTaken
+		}
+		r, err := e.room(*l, pl)
+		if err != nil {
+			return false, err
+		}
+		now := e.Now()
+		at := slices.IndexFunc(l.Waiting, func(w Waiter) bool { return w.ID == g.ID })
+		if at < 0 {
+			at = len(l.Waiting)
+			l.Waiting = append(l.Waiting, Waiter{Grant: *g})
+		}
+		l.Waiting[at].Seen = now
+		held := map[string]int{}
+		for _, h := range l.Grants {
+			if !h.Enter {
+				held[h.Session]++
+			}
+		}
+		starts := next(l.Waiting, held, l.Served, r, now)
+		if !slices.Contains(starts, g.ID) {
+			return true, nil
+		}
+		me, order := l.Waiting[at], turn(held, l.Served)
+		l.Waiting = slices.Delete(l.Waiting, at, at+1)
+		for i := range l.Waiting {
+			w := &l.Waiting[i]
+			if slices.Contains(starts, w.ID) || order(*w, me) > 0 && !w.At.Before(me.At) {
+				continue
+			}
+			if w.Passed++; w.PassedAt.IsZero() {
+				w.PassedAt = now
+			}
+		}
+		got := *g
+		got.At, got.Scope = now, pl.scope(e.Slice, g.ID)
+		l.Grants = append(l.Grants, got)
+		if l.Served == nil {
+			l.Served = map[string]time.Time{}
+		}
+		l.Served[g.Session] = now
+		granted, *g = true, got
+		return true, nil
+	})
+	return granted && err == nil, err
+}
+
+// by reports whether g and o are of the same process.
+func (g Grant) by(o Grant) bool { return g.Pid == o.Pid && g.Start == o.Start && g.Boot == o.Boot }
+
+// forget takes old off the ledger, granted or waiting. If it cannot, the entry
+// ends with its process.
+func (e Entrance) forget(old Grant) {
+	_ = e.locked(func(l *ledger) (bool, error) {
+		l.Grants = slices.DeleteFunc(l.Grants, func(g Grant) bool { return g.ID == old.ID && g.by(old) })
+		l.Waiting = slices.DeleteFunc(l.Waiting, func(w Waiter) bool { return w.ID == old.ID && w.by(old) })
+		return true, nil
+	})
+}
+
+// Budget is what may be used now. It measures the CPU for look; 0 goes by what
+// was granted alone.
+func (e Entrance) Budget(look time.Duration) (Budget, error) {
+	pl, err := e.place()
+	if errors.Is(err, ErrNoManager) {
+		pl, err = e.placeAt(usualRoot()) // in a sandbox; looking needs no more
+	}
+	if err != nil {
+		return Budget{}, err
+	}
+	l, err := e.peek()
+	if err != nil {
+		return Budget{}, err
+	}
+	r, err := e.room(l, pl)
+	if err != nil {
+		return Budget{}, err
+	}
+	b := Budget{Memory: r.Memory, Total: pl.total, Cores: r.CPUs, CPUs: e.CPUs, Holding: []Use{}, Waiting: []Use{}}
+	if look > 0 {
+		before := e.cpuUsed(l)
+		if busy, err := busyCores(look); err == nil {
+			// Granted cores are taken already, busy or not; the rest of the
+			// work comes on top.
+			others := max(0, busy-(e.cpuUsed(l)-before).Seconds()/look.Seconds())
+			b.Cores = max(0, b.Cores-int(math.Round(others)))
+		}
+	}
+	managed, held := uint64(0), map[string]int{}
+	for _, g := range l.Grants {
+		used := e.used(g)
+		managed += used
+		if !g.Enter {
+			held[g.Session]++
+			b.Holding = append(b.Holding, use(g, used))
+		}
+	}
+	if n, err := sliceUse(pl.dir); err == nil {
+		b.Unreserved = less(n, managed)
+	}
+	slices.SortFunc(l.Waiting, turn(held, l.Served))
+	for _, w := range l.Waiting {
+		b.Waiting = append(b.Waiting, use(w.Grant, 0))
+	}
+	return b, nil
+}
+
+// Used is the memory the job's scope holds, without what the kernel can drop.
+func (j Job) Used() (uint64, error) {
+	if j.dir == "" {
+		return 0, ErrLeft
+	}
+	return sliceUse(j.dir)
+}
+
+// Killed is how many of the job's processes the kernel killed for memory.
+func (j Job) Killed() uint64 {
+	if j.dir == "" {
+		return 0
+	}
+	f, err := os.Open(filepath.Join(j.dir, "memory.events"))
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	for s := bufio.NewScanner(f); s.Scan(); {
+		if v, ok := strings.CutPrefix(s.Text(), "oom_kill "); ok {
+			n, _ := strconv.ParseUint(v, 10, 64)
+			return n
+		}
+	}
+	return 0
+}
+
+// cpuUsed is the CPU time of all jobs that were granted cores.
+func (e Entrance) cpuUsed(l ledger) time.Duration {
+	var all time.Duration
+	for _, g := range l.Grants {
+		if g.CPUs == 0 {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(e.CgroupRoot, g.Scope, "cpu.stat"))
+		if err != nil {
+			continue
+		}
+		first, _, _ := strings.Cut(string(b), "\n")
+		if n, err := strconv.ParseInt(strings.TrimPrefix(first, "usage_usec "), 10, 64); err == nil {
+			all += time.Duration(n) * time.Microsecond
+		}
+	}
+	return all
+}
+
+// busyCores is how many cores worked, on average, over look.
+func busyCores(look time.Duration) (float64, error) {
+	idle0, all0, err := cpuTicks()
+	if err != nil {
+		return 0, err
+	}
+	time.Sleep(look)
+	idle1, all1, err := cpuTicks()
+	if err != nil {
+		return 0, err
+	}
+	if all1 <= all0 || idle1 < idle0 {
+		return 0, errors.New("the CPU counters stood still")
+	}
+	return float64(runtime.NumCPU()) * (1 - float64(idle1-idle0)/float64(all1-all0)), nil
+}
+
+func cpuTicks() (idle, all uint64, err error) {
+	b, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, 0, err
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	f := strings.Fields(line)
+	if len(f) < 9 || f[0] != "cpu" {
+		return 0, 0, errors.New("/proc/stat has no cpu line")
+	}
+	// user nice system idle iowait irq softirq steal; guest time is in user.
+	for i, v := range f[1:9] {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			return 0, 0, err
+		}
+		all += n
+		if i == 3 || i == 4 {
+			idle += n
+		}
+	}
+	return idle, all, nil
+}

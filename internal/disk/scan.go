@@ -1,0 +1,350 @@
+package disk
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"sync/atomic"
+
+	"github.com/Erioluwa-dev/hobb/internal/gitinfo"
+	"github.com/Erioluwa-dev/hobb/internal/pathkey"
+)
+
+type Worktree struct {
+	Path   string `json:"path"`
+	Branch string `json:"branch"`
+}
+
+type Project struct {
+	Root      string
+	Worktrees []Worktree
+}
+
+// Resolve maps each path to the project holding it, with every worktree git
+// knows of. A path outside any repo is searched one level down for repos.
+// Problems with one path are warnings so the other paths still get measured.
+func Resolve(paths []string, warn func(string)) []Project {
+	var projects []Project
+	seen := map[string]bool{}
+	addRepo := func(dir string) (bool, error) {
+		list, err := gitinfo.Worktrees(dir)
+		if err != nil || list == nil {
+			return false, err
+		}
+		key := pathkey.Of(list[0].Path)
+		if seen[key] {
+			return true, nil
+		}
+		seen[key] = true
+		p := Project{Root: list[0].Path}
+		for _, e := range list {
+			if e.Bare {
+				continue
+			}
+			if st, err := os.Stat(e.Path); err != nil || !st.IsDir() {
+				warn(fmt.Sprintf("worktree %s is missing on disk, skipped", e.Path))
+				continue
+			}
+			p.Worktrees = append(p.Worktrees, Worktree{Path: e.Path, Branch: branchLabel(e)})
+		}
+		projects = append(projects, p)
+		return true, nil
+	}
+	for _, path := range paths {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			warn(fmt.Sprintf("%s: %v", path, err))
+			continue
+		}
+		found, err := addRepo(abs)
+		if err != nil {
+			warn(err.Error())
+			continue
+		}
+		if found {
+			continue
+		}
+		ents, err := os.ReadDir(abs)
+		if err != nil {
+			warn(fmt.Sprintf("%s is not in a git repo and cannot be listed: %v", abs, err))
+			continue
+		}
+		any := false
+		for _, e := range ents {
+			info, err := e.Info()
+			if err != nil || !info.IsDir() || isLink(info) {
+				continue
+			}
+			ok, err := addRepo(filepath.Join(abs, e.Name()))
+			if err != nil {
+				warn(err.Error())
+			}
+			any = any || ok
+		}
+		if !any {
+			warn(fmt.Sprintf("no git repo at or one level under %s", abs))
+		}
+	}
+	return projects
+}
+
+func branchLabel(e gitinfo.WorktreeEntry) string {
+	if e.Detached || e.Branch == "" {
+		return "(detached)"
+	}
+	return e.Branch
+}
+
+type Options struct {
+	// CacheDir holds the identity caches; empty disables caching.
+	CacheDir string
+	Workers  int
+	Warn     func(string)
+}
+
+type Stats struct {
+	Files          int `json:"files"`
+	Lookups        int `json:"identity_lookups"`
+	CacheHits      int `json:"identity_cache_hits"`
+	Skipped        int `json:"skipped_dirs"`
+	IdentityErrors int `json:"identity_errors"`
+}
+
+func (s *Stats) Add(o Stats) {
+	s.Files += o.Files
+	s.Lookups += o.Lookups
+	s.CacheHits += o.CacheHits
+	s.Skipped += o.Skipped
+	s.IdentityErrors += o.IdentityErrors
+}
+
+type WorktreeUsage struct {
+	Worktree
+	Usage
+}
+
+type ProjectUsage struct {
+	Root      string          `json:"project"`
+	Worktrees []WorktreeUsage `json:"worktrees"`
+	// Total counts each file once across all worktrees.
+	Total int64 `json:"total_bytes"`
+}
+
+// maxIdentityWarnings bounds stderr noise: a locked-down tree can fail on
+// every file, and the count in Stats still tells the whole story.
+const maxIdentityWarnings = 5
+
+type rec struct {
+	f    File
+	dir  string
+	name string
+}
+
+type job struct {
+	path string
+	r    *rec
+}
+
+// Scan walks every worktree of p at once and accounts the files.
+func Scan(p Project, opt Options) (ProjectUsage, Stats) {
+	var mu sync.Mutex
+	warn := func(s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		opt.Warn(s)
+	}
+	workers := opt.Workers
+	if workers <= 0 {
+		workers = max(8, 2*runtime.NumCPU())
+	}
+
+	jobs := make(chan job, 4096)
+	var idErrs atomic.Int64
+	var pool sync.WaitGroup
+	for range workers {
+		pool.Go(func() {
+			for j := range jobs {
+				id, links, err := identify(j.path)
+				if err != nil {
+					if idErrs.Add(1) <= maxIdentityWarnings {
+						warn(fmt.Sprintf("%v (counted as unlinked)", err))
+					}
+					continue
+				}
+				j.r.f.ID, j.r.f.Links = id, links
+			}
+		})
+	}
+
+	others := map[string]bool{}
+	for _, wt := range p.Worktrees {
+		others[pathkey.Of(filepath.Clean(wt.Path))] = true
+	}
+	walkers := make([]*walker, len(p.Worktrees))
+	var wg sync.WaitGroup
+	for i, wt := range p.Worktrees {
+		w := &walker{idx: i, root: wt.Path, others: others, jobs: jobs, warn: warn, mtimes: map[string]int64{}}
+		walkers[i] = w
+		if opt.CacheDir != "" {
+			w.cachePath = cacheFile(opt.CacheDir, wt.Path)
+			c, err := loadCache(w.cachePath, wt.Path)
+			if err != nil {
+				warn(err.Error())
+			}
+			w.old = c
+		}
+		wg.Go(w.run)
+	}
+	wg.Wait()
+	close(jobs)
+	pool.Wait()
+
+	var stats Stats
+	var files []File
+	for _, w := range walkers {
+		stats.Files += len(w.recs)
+		stats.Lookups += w.lookups
+		stats.CacheHits += w.hits
+		stats.Skipped += w.skipped
+		for _, r := range w.recs {
+			files = append(files, r.f)
+		}
+		if w.cachePath != "" {
+			if err := w.saveCache(); err != nil {
+				warn(err.Error())
+			}
+		}
+	}
+	stats.IdentityErrors = int(idErrs.Load())
+	if n := stats.IdentityErrors; n > maxIdentityWarnings {
+		warn(fmt.Sprintf("%d more files had no readable identity", n-maxIdentityWarnings))
+	}
+
+	per, total := Account(len(p.Worktrees), files)
+	out := ProjectUsage{Root: p.Root, Total: total}
+	for i, wt := range p.Worktrees {
+		out.Worktrees = append(out.Worktrees, WorktreeUsage{Worktree: wt, Usage: per[i]})
+	}
+	return out, stats
+}
+
+type walker struct {
+	idx       int
+	root      string
+	others    map[string]bool
+	jobs      chan<- job
+	warn      func(string)
+	cachePath string
+	old       identCache
+	// mtimes holds directories listed completely; only those are cacheable.
+	mtimes  map[string]int64
+	recs    []*rec
+	skipped int
+	lookups int
+	hits    int
+}
+
+type pending struct {
+	abs, rel string
+	cat      Category
+}
+
+func (w *walker) run() {
+	stack := []pending{{abs: w.root}}
+	for len(stack) > 0 {
+		d := stack[len(stack)-1]
+		stack = append(stack[:len(stack)-1], w.dir(d)...)
+	}
+}
+
+func (w *walker) skip(path string, err error) {
+	w.skipped++
+	w.warn(fmt.Sprintf("skipped %s: %v", path, err))
+}
+
+// dir lists one directory, queues identity lookups for its files and returns
+// its subdirectories.
+func (w *walker) dir(d pending) []pending {
+	f, err := os.Open(d.abs)
+	if err != nil {
+		w.skip(d.abs, err)
+		return nil
+	}
+	st, err := f.Stat()
+	if err != nil {
+		w.skip(d.abs, errors.Join(err, f.Close()))
+		return nil
+	}
+	ents, err := f.ReadDir(-1)
+	err = errors.Join(err, f.Close())
+	complete := err == nil
+	if !complete {
+		w.skip(d.abs, err)
+	}
+	mtime := st.ModTime().UnixNano()
+	cached, hit := w.old.Dirs[d.rel]
+	hit = hit && complete && cached.Mtime == mtime
+	if complete {
+		w.mtimes[d.rel] = mtime
+	}
+
+	var subdirs []pending
+	for _, e := range ents {
+		info, err := e.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			w.warn(fmt.Sprintf("%s: %v", filepath.Join(d.abs, e.Name()), err))
+			continue
+		}
+		if isLink(info) {
+			continue
+		}
+		name := e.Name()
+		abs := filepath.Join(d.abs, name)
+		if info.IsDir() {
+			if w.others[pathkey.Of(abs)] {
+				continue
+			}
+			subdirs = append(subdirs, pending{abs: abs, rel: filepath.Join(d.rel, name), cat: childCategory(d.cat, d.rel == "", name)})
+			continue
+		}
+		r := &rec{f: File{Worktree: w.idx, Size: info.Size(), Cat: d.cat}, dir: d.rel, name: name}
+		w.recs = append(w.recs, r)
+		if id, ok := cached.Files[name]; hit && ok {
+			r.f.ID, r.f.Links = id.ID, id.Links
+			w.hits++
+			continue
+		}
+		w.lookups++
+		w.jobs <- job{path: abs, r: r}
+	}
+	return subdirs
+}
+
+// saveCache rebuilds the cache from this scan, which also drops directories
+// that no longer exist, and skips the write when nothing changed.
+func (w *walker) saveCache() error {
+	c := identCache{Version: cacheVersion, Root: w.root, Dirs: map[string]dirIdents{}}
+	for _, r := range w.recs {
+		mtime, ok := w.mtimes[r.dir]
+		if !ok || r.f.Links == 0 {
+			continue
+		}
+		d, ok := c.Dirs[r.dir]
+		if !ok {
+			d = dirIdents{Mtime: mtime, Files: map[string]ident{}}
+			c.Dirs[r.dir] = d
+		}
+		d.Files[r.name] = ident{ID: r.f.ID, Links: r.f.Links}
+	}
+	if w.lookups == 0 && len(c.Dirs) == len(w.old.Dirs) {
+		return nil
+	}
+	return saveCache(w.cachePath, c)
+}

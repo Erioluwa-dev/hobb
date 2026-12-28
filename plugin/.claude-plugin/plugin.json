@@ -1,0 +1,14 @@
+{
+  "name": "hobb",
+  "version": "0.3.0",
+  "description": "Hooks, MCP tools and a short skill, so agents use hobb without being told.",
+  "author": {
+    "name": "Erioluwa-dev"
+  },
+  "mcpServers": {
+    "hobb": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/hobb",
+      "args": ["mcp"]
+    }
+  }
+}

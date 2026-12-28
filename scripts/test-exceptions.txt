@@ -1,0 +1,2 @@
+# Exception list for scripts/check-tests.py, one per line:
+#   file test-name: reason

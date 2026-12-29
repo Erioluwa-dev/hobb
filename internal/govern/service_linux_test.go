@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Erioluwa-dev/hobb/internal/activity"
@@ -167,6 +168,8 @@ func TestServiceUndoOnlyOurValues(t *testing.T) {
 }
 
 type fakeService struct {
+	// Callers take turns by a file lock, which the race detector cannot see.
+	mu sync.Mutex
 	serviceSys
 	group, invocation, weight, quota string
 	writes                           []string
@@ -187,6 +190,8 @@ func newFakeService(t *testing.T, weight, quota string) *fakeService {
 }
 
 func (f *fakeService) run(args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if args[0] == "show" && args[len(args)-1] == "build@one.service" {
 		return fmt.Sprintf("LoadState=loaded\nControlGroup=%s\nInvocationID=%s\nCPUWeight=%s\nCPUQuotaPerSecUSec=%s\n",
 			f.group, f.invocation, f.weight, f.quota), nil

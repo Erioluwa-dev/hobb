@@ -3,30 +3,109 @@ package health
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
+
+// bufReader reuses one buffer for the small proc files read each round.
+type bufReader struct {
+	buf []byte
+}
+
+func (r *bufReader) read(path string) ([]byte, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer unix.Close(fd)
+	b := r.buf[:0]
+	for {
+		if len(b) == cap(b) {
+			n := cap(b) * 2
+			if n < 4096 {
+				n = 4096
+			}
+			nb := make([]byte, len(b), n)
+			copy(nb, b)
+			b = nb
+		}
+		n, err := unix.Read(fd, b[len(b):cap(b)])
+		if n > 0 {
+			b = b[:len(b)+n]
+		}
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			r.buf = b[:0]
+			return nil, &fs.PathError{Op: "read", Path: path, Err: err}
+		}
+		if n == 0 {
+			r.buf = b[:0]
+			return b, nil
+		}
+	}
+}
 
 // Read takes every vital sign. Failed sensors are named so their old alerts
 // can wait until the reader can look again.
 func Read(t *Tracker, warn func(string)) Result {
+	return read(t, warn, nil)
+}
+
+// unitReuse is how long a watch loop trusts the last failed-units answer.
+// A 15 s watch asks every round; a faster one asks at most every 10 s, so a
+// service that fails and recovers in between can still show.
+const unitReuse = 10 * time.Second
+
+// UnitCache keeps the failed-units answer for one watch loop, so systemctl
+// runs at most every 10 seconds rather than every round of a faster loop.
+type UnitCache struct {
+	now func() time.Time
+	at  time.Time
+	out []byte
+	err error
+}
+
+func NewUnitCache() *UnitCache {
+	return &UnitCache{now: time.Now}
+}
+
+// ReadCached is Read for a watch loop: failed units are asked of systemd at
+// most once every 10 seconds.
+func ReadCached(t *Tracker, warn func(string), units *UnitCache) Result {
+	if units == nil {
+		return Read(t, warn)
+	}
+	return read(t, warn, units)
+}
+
+func read(t *Tracker, warn func(string), units *UnitCache) Result {
 	out := Result{Sources: map[string]bool{}}
-	space(&out, warn)
-	memory(&out, warn)
-	pressure(&out, warn)
-	oom(t, &out, warn)
-	failedUnits(&out, warn)
+	br := &bufReader{}
+	space(&out, warn, br)
+	memory(&out, warn, br)
+	pressure(&out, warn, br)
+	oom(t, &out, warn, br)
+	if units == nil {
+		failedUnits(&out, warn)
+	} else {
+		units.failed(&out, warn)
+	}
 	return out
 }
 
-func space(out *Result, warn func(string)) {
-	b, err := os.ReadFile("/proc/self/mounts")
+func space(out *Result, warn func(string), br *bufReader) {
+	b, err := br.read("/proc/self/mounts")
 	if err != nil {
 		warn(err.Error())
 		out.Sources["disk:*"] = false
@@ -79,20 +158,71 @@ func disks(out *Result, mounts string, statfs func(string, *syscall.Statfs_t) er
 	}
 }
 
-func memory(out *Result, warn func(string)) {
-	kb, err := keyed("/proc/meminfo")
-	if err != nil || kb["MemTotal:"] == 0 {
+var (
+	memTotal  = []byte("MemTotal:")
+	memAvail  = []byte("MemAvailable:")
+	oomKills  = []byte("oom_kill")
+	bootTicks = []byte("btime")
+)
+
+// lineValue reads the first number on the line that starts with key.
+func lineValue(b, key []byte) (uint64, bool) {
+	for len(b) > 0 {
+		line := b
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			line, b = b[:i], b[i+1:]
+		} else {
+			b = nil
+		}
+		if !bytes.HasPrefix(line, key) {
+			continue
+		}
+		rest := line[len(key):]
+		if len(rest) > 0 && rest[0] > ' ' {
+			continue
+		}
+		for len(rest) > 0 && rest[0] <= ' ' {
+			rest = rest[1:]
+		}
+		end := 0
+		for end < len(rest) && rest[end] > ' ' {
+			end++
+		}
+		if end == 0 {
+			return 0, false
+		}
+		var n uint64
+		for _, c := range rest[:end] {
+			if c < '0' || c > '9' {
+				return 0, false
+			}
+			n = n*10 + uint64(c-'0')
+		}
+		return n, true
+	}
+	return 0, false
+}
+
+func memory(out *Result, warn func(string), br *bufReader) {
+	b, err := br.read("/proc/meminfo")
+	totalKB, ok := lineValue(b, memTotal)
+	availKB, _ := lineValue(b, memAvail)
+	if err != nil || !ok || totalKB == 0 {
 		warn(fmt.Sprintf("memory unreadable: %v", err))
 		out.Sources["memory"] = false
 		return
 	}
 	out.Sources["memory"] = true
-	total, avail := float64(kb["MemTotal:"]), float64(kb["MemAvailable:"])
+	total, avail := float64(totalKB), float64(availKB)
 	pct := (1 - avail/total) * 100
 	out.Readings = append(out.Readings, reading("memory", pct, memRule, fmt.Sprintf("memory is %.0f%% used, %.1f GB available", pct, avail/(1<<20))))
 }
 
-func pressure(out *Result, warn func(string)) {
+// NoPressure is the warning for a kernel built or started without it. Nothing
+// is wrong then, and nothing can be done about it while it runs.
+const NoPressure = "this kernel does not report how long work waits (/proc/pressure is missing)"
+
+func pressure(out *Result, warn func(string), br *bufReader) {
 	for _, s := range []struct {
 		name, line, window string
 		rule               Rule
@@ -102,19 +232,24 @@ func pressure(out *Result, warn func(string)) {
 		{"io", "full", "avg60=", ioPSI, "all work stood still waiting for disk %.0f%% of the last minute"},
 		{"cpu", "some", "avg300=", cpuPSI, "some work waited for CPU %.0f%% of the last 5 minutes"},
 	} {
-		b, err := os.ReadFile("/proc/pressure/" + s.name)
+		b, err := br.read("/proc/pressure/" + s.name)
 		if err != nil {
-			warn(err.Error())
+			if errors.Is(err, fs.ErrNotExist) {
+				warn(NoPressure)
+			} else {
+				warn(err.Error())
+			}
 			out.Sources["pressure:"+s.name] = false
 			continue
 		}
-		v, ok := psi(string(b), s.line, s.window)
+		text := string(b)
+		v, ok := psi(text, s.line, s.window)
 		if !ok {
 			warn("cannot parse /proc/pressure/" + s.name)
 			out.Sources["pressure:"+s.name] = false
 			continue
 		}
-		if waited, ok := psi(string(b), "some", "avg60="); ok && s.name == "cpu" {
+		if waited, ok := psi(text, "some", "avg60="); ok && s.name == "cpu" {
 			out.CPUWait = &waited
 		}
 		out.Sources["pressure:"+s.name] = true
@@ -125,7 +260,7 @@ func pressure(out *Result, warn func(string)) {
 // Pressure is the share of time work waited for a resource (cpu, memory, io).
 // line is some or full, window is avg10, avg60 or avg300.
 func Pressure(resource, line, window string) (float64, error) {
-	b, err := os.ReadFile("/proc/pressure/" + resource)
+	b, err := (&bufReader{}).read("/proc/pressure/" + resource)
 	if err != nil {
 		return 0, err
 	}
@@ -138,13 +273,18 @@ func Pressure(resource, line, window string) (float64, error) {
 
 // Memory returns total and available memory in bytes.
 func Memory() (total, available uint64, err error) {
-	kb, err := keyed("/proc/meminfo")
-	return kb["MemTotal:"] << 10, kb["MemAvailable:"] << 10, err
+	b, err := (&bufReader{}).read("/proc/meminfo")
+	if err != nil {
+		return 0, 0, err
+	}
+	t, _ := lineValue(b, memTotal)
+	a, _ := lineValue(b, memAvail)
+	return t << 10, a << 10, nil
 }
 
 // Load is the average number of tasks that ran or wanted to in the last minute.
 func Load() (float64, error) {
-	b, err := os.ReadFile("/proc/loadavg")
+	b, err := (&bufReader{}).read("/proc/loadavg")
 	if err != nil {
 		return 0, err
 	}
@@ -169,16 +309,18 @@ func psi(text, line, window string) (float64, bool) {
 }
 
 // oom reports kills since the last look. The first look only sets the mark.
-func oom(t *Tracker, out *Result, warn func(string)) {
-	vm, err := keyed("/proc/vmstat")
-	stat, err2 := keyed("/proc/stat")
+func oom(t *Tracker, out *Result, warn func(string), br *bufReader) {
+	vm, err := br.read("/proc/vmstat")
+	n, _ := lineValue(vm, oomKills)
+	stat, err2 := br.read("/proc/stat")
+	boot64, _ := lineValue(stat, bootTicks)
 	if err != nil || err2 != nil {
 		warn("out-of-memory counter unreadable")
 		out.Sources["oom:*"] = false
 		return
 	}
 	out.Sources["oom:*"] = true
-	n, boot := vm["oom_kill"], int64(stat["btime"])
+	boot := int64(boot64)
 	out.Kills = n
 	last, first := t.OOM, t.Boot == 0
 	if t.Boot != boot {
@@ -196,10 +338,27 @@ func oom(t *Tracker, out *Result, warn func(string)) {
 // a failing test is not a failing service.
 var oneOff = regexp.MustCompile(`^run-(u\d+|r[0-9a-f]+|p\d+-i\d+)\.(service|scope)$`)
 
-func failedUnits(out *Result, warn func(string)) {
+var systemctlFailed = func() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, "systemctl", "--failed", "--no-legend", "--plain", "--no-pager").Output()
+	return exec.CommandContext(ctx, "systemctl", "--failed", "--no-legend", "--plain", "--no-pager").Output()
+}
+
+func failedUnits(out *Result, warn func(string)) {
+	b, err := systemctlFailed()
+	addFailedUnits(out, b, err, warn)
+}
+
+func (c *UnitCache) failed(out *Result, warn func(string)) {
+	now := c.now()
+	if c.at.IsZero() || now.Sub(c.at) >= unitReuse || now.Before(c.at) {
+		c.at = now
+		c.out, c.err = systemctlFailed()
+	}
+	addFailedUnits(out, c.out, c.err, warn)
+}
+
+func addFailedUnits(out *Result, b []byte, err error, warn func(string)) {
 	if err != nil {
 		warn(fmt.Sprintf("systemctl: %v", err))
 		out.Sources["unit:*"] = false
@@ -211,20 +370,4 @@ func failedUnits(out *Result, warn func(string)) {
 			out.Readings = append(out.Readings, reading("unit:"+f[0], 1, eventRule, "service "+f[0]+" has failed"))
 		}
 	}
-}
-
-func keyed(path string) (map[string]uint64, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]uint64{}
-	for line := range strings.Lines(string(b)) {
-		if f := strings.Fields(line); len(f) >= 2 {
-			if n, err := strconv.ParseUint(f[1], 10, 64); err == nil {
-				out[f[0]] = n
-			}
-		}
-	}
-	return out, nil
 }

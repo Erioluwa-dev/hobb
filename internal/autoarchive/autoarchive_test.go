@@ -127,6 +127,31 @@ func quiet(t *testing.T) *world {
 	return w
 }
 
+// A group credited to session X only by the id in its environment is work, so
+// archiving X must not stop it. Base a89a757 already treats a non-tree job as
+// work; this guards that environment attribution stays inferred.
+func TestArchiveDoesNotStopEnvironmentOnlyGroup(t *testing.T) {
+	w := quiet(t)
+	p := w.proc(200, 50, "node", "env-server.js")
+	p.Env.Claude = idA
+	p.Started = w.procs[100].Started.Add(time.Second)
+	if ok, why := w.check(t, idA, 12*time.Hour); ok || !strings.Contains(why, "job") {
+		t.Fatalf("ok=%v why=%q, want refusal for a running job", ok, why)
+	}
+	k := &killer{}
+	res, err := autoarchive.Run(autoarchive.Deps{
+		Look:   func(after time.Duration) (autoarchive.Look, error) { return w.look(after), nil },
+		Killer: k,
+		Now:    func() time.Time { return now },
+	}, 12*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 0 || len(k.killed) != 0 {
+		t.Fatalf("archived %+v, killed %v", res, k.killed)
+	}
+}
+
 func TestIdleSessionWithItsMCPServerIsArchivable(t *testing.T) {
 	ok, why := quiet(t).check(t, idA, 12*time.Hour)
 	if !ok || why != "idle for 14h" {

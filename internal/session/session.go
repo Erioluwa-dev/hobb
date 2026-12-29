@@ -18,6 +18,8 @@ import (
 	"github.com/Erioluwa-dev/hobb/internal/model"
 )
 
+const appendPatience = 3 * time.Second
+
 type Kind string
 
 const (
@@ -95,12 +97,19 @@ func Path() (string, error) {
 }
 
 // Append writes e as one line in one O_APPEND write, so hooks of concurrent
-// sessions appending at once never interleave inside a line.
+// sessions appending at once never interleave inside a line. It holds the
+// sidecar lock while opening the file, so a compaction rename cannot strand the
+// line in an old inode.
 func Append(path string, e Event) error {
 	line, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
+	lock, err := home.TryLock(path, appendPatience)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	return home.Append(path, line)
 }
 

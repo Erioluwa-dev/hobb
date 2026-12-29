@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Erioluwa-dev/hobb/internal/activity"
 	"github.com/Erioluwa-dev/hobb/internal/disk"
 	"github.com/Erioluwa-dev/hobb/internal/engine"
 	"github.com/Erioluwa-dev/hobb/internal/inquiry"
@@ -58,6 +59,7 @@ func LoadInquiries(warn func(string)) inquiry.State {
 // Build groups a snapshot with the session and inquiry facts on disk.
 func Build(snap engine.Snapshot, git engine.Git, sessions []session.Session, now time.Time, warn func(string)) engine.Result {
 	res := engine.BuildWith(snap, git, session.NewIndex(sessions), inquiry.NewIndex(LoadInquiries(warn), now))
+	applyEnvSessions(res.Groups, sessions, Alive(snap), activity.SessionIDs)
 	for _, w := range res.Warnings {
 		warn(w)
 	}

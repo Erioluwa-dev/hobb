@@ -50,7 +50,11 @@ var handoverReasons = []string{"clear", "resume"}
 type Deps struct {
 	Now      func() time.Time
 	Snapshot func() (engine.Snapshot, error)
-	Git      engine.Git
+	// Fresh reports whether any process other than the hook and its ancestors
+	// below the agent may have started since (Unix ms). Nil takes the full
+	// snapshot.
+	Fresh func(since int64, agentPid int32, agentCreated int64) (bool, error)
+	Git   engine.Git
 	// Path is sessions.jsonl.
 	Path string
 	// EndKill kills what is left of a session's groups, non-interactively.
@@ -130,9 +134,9 @@ func start(in Input, d Deps) error {
 	} else if o != nil {
 		e.Worktree = o.Worktree
 	}
-	snap, err := d.Snapshot()
-	if err != nil {
-		problems = append(problems, fmt.Errorf("process snapshot: %w", err))
+	snap, snapErr := d.Snapshot()
+	if snapErr != nil {
+		problems = append(problems, fmt.Errorf("process snapshot: %w", snapErr))
 	} else if p, agent, ok := engine.AgentAncestor(snap, snap.Self()); ok {
 		e.Agent, e.AgentPid, e.AgentCreated = agent, p.Pid, p.Created
 	} else {
@@ -155,6 +159,8 @@ func start(in Input, d Deps) error {
 			}
 		}
 	}
+	// Best effort: a compaction failure must not lose the session just recorded.
+	_, _ = session.CompactIfDue(d.Path, d.Now())
 	return errors.Join(problems...)
 }
 
@@ -184,6 +190,14 @@ func post(in Input, d Deps) error {
 		}
 	}
 	since := mark.At.UnixMilli()
+	// Most Bash calls start nothing that outlives them, so ask the cheap
+	// process check first and take the full snapshot only when it sees one.
+	if d.Fresh != nil {
+		fresh, err := d.Fresh(since, s.AgentPid, s.AgentCreated)
+		if err == nil && !fresh {
+			return errors.Join(problems...)
+		}
+	}
 	snap, err := d.Snapshot()
 	if err != nil {
 		return errors.Join(append(problems, fmt.Errorf("process snapshot: %w", err))...)

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Erioluwa-dev/hobb/internal/agentkind"
 	"github.com/Erioluwa-dev/hobb/internal/label"
@@ -394,10 +396,18 @@ func (b *builder) owner(pid int32, depth int) link {
 		l = link{b.byEnv(p), "env"}
 	}
 	if l.s == nil {
-		for _, id := range uuid.FindAllString(strings.Join(p.Args, " "), -1) {
-			// A shell or tmux that started the agent names it too, but hosts it.
-			if s := b.byID[id]; s != nil && s.Status != Ended && !b.above(pid, s.Pid) {
-				l = link{s, "cmdline"}
+		for _, arg := range p.Args {
+			if !strings.Contains(arg, "-") {
+				continue
+			}
+			for _, id := range uuid.FindAllString(arg, -1) {
+				// A shell or tmux that started the agent names it too, but hosts it.
+				if s := b.byID[id]; s != nil && s.Status != Ended && !b.above(pid, s.Pid) {
+					l = link{s, "cmdline"}
+					break
+				}
+			}
+			if l.s != nil {
 				break
 			}
 		}
@@ -644,8 +654,48 @@ func Kind(p *Proc) string {
 }
 
 func command(p *Proc) string {
-	c := strings.Join(strings.Fields(strings.Join(p.Args, " ")), " ")
-	return cmp.Or(c, p.Comm)
+	var b strings.Builder
+	first := true
+	for _, arg := range p.Args {
+		for i := 0; i < len(arg); {
+			for i < len(arg) {
+				r, w := utf8.DecodeRuneInString(arg[i:])
+				if !unicode.IsSpace(r) {
+					break
+				}
+				i += w
+			}
+			if i >= len(arg) {
+				break
+			}
+			start := i
+			for i < len(arg) {
+				r, w := utf8.DecodeRuneInString(arg[i:])
+				if unicode.IsSpace(r) {
+					break
+				}
+				i += w
+			}
+			if !first {
+				b.WriteByte(' ')
+			}
+			first = false
+			b.WriteString(arg[start:i])
+		}
+	}
+	if b.Len() == 0 {
+		return p.Comm
+	}
+	return b.String()
+}
+
+func hasUUID(args []string) bool {
+	for _, arg := range args {
+		if strings.Contains(arg, "-") && uuid.MatchString(arg) {
+			return true
+		}
+	}
+	return false
 }
 
 func union(a, b []uint32) []uint32 {

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -16,6 +16,7 @@ import (
 	"github.com/Erioluwa-dev/hobb/internal/activity"
 	"github.com/Erioluwa-dev/hobb/internal/health"
 	"github.com/Erioluwa-dev/hobb/internal/scope"
+	"golang.org/x/sys/unix"
 )
 
 // ReadMachine takes the few readings advice and admission go by.
@@ -413,11 +414,38 @@ func parseSpan(v string) (time.Duration, error) {
 }
 
 func cgroup(pid int32) string {
-	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", pid))
+	b, err := readFile(fmt.Sprintf("/proc/%d/cgroup", pid))
 	if err != nil {
 		return ""
 	}
 	return strings.TrimPrefix(strings.TrimSpace(string(b)), "0::")
+}
+
+// readFile reads a small proc or state file without os.ReadFile's fstat and
+// poller registration.
+func readFile(path string) ([]byte, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer unix.Close(fd)
+	var out []byte
+	var chunk [4096]byte
+	for {
+		n, err := unix.Read(fd, chunk[:])
+		if n > 0 {
+			out = append(out, chunk[:n]...)
+		}
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil {
+			return nil, &fs.PathError{Op: "read", Path: path, Err: err}
+		}
+		if n == 0 {
+			return out, nil
+		}
+	}
 }
 
 func run(name string, args ...string) (string, error) {

@@ -63,6 +63,7 @@ func newRig(t *testing.T, dry bool) *rig {
 		}
 		return nil, r.undoErr
 	}
+	r.d.again = func() (activity.Report, error) { return r.seen.report, nil }
 	r.a.duties = []duty{r.d}
 	r.seen = busy()
 	return r
@@ -378,5 +379,59 @@ func TestWatchDryRunNeedsAct(t *testing.T) {
 		if code := run(args, &out, &errs); code != 2 {
 			t.Errorf("%v: %d %s", args, code, errs.String())
 		}
+	}
+}
+
+// The watch loop reuses what it read before, so a job is slowed only when a
+// fresh look finds the same job in the same session.
+func TestActLimitsOnlyWhatAFreshLookConfirms(t *testing.T) {
+	for name, change := range map[string]func(*activity.Report){
+		"another session":     func(r *activity.Report) { r.Sessions[0].ID = "s2" },
+		"another process":     func(r *activity.Report) { r.Uses[1].StartTicks = 999 },
+		"job gone":            func(r *activity.Report) { r.Sessions[0].Jobs = nil },
+		"no longer proven":    func(r *activity.Report) { r.Sessions[0].Jobs[0].Proven = false },
+		"became an agent":     func(r *activity.Report) { r.Sessions = append(r.Sessions, activity.Session{ID: "s3", Pid: 20}) },
+		"holds another agent": func(r *activity.Report) { r.Sessions = append(r.Sessions, activity.Session{ID: "s3", Pid: 21}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, false)
+			r.d.again = func() (activity.Report, error) {
+				rep := busy().report
+				change(&rep)
+				return rep, nil
+			}
+			r.run(10 * time.Minute)
+			if len(r.applied) != 0 || len(r.notes) != 0 {
+				t.Fatalf("slowed %v, told %v", r.applied, r.notes)
+			}
+		})
+	}
+	r := newRig(t, false)
+	r.d.again = func() (activity.Report, error) { return activity.Report{}, errors.New("no look") }
+	r.run(10 * time.Minute)
+	if len(r.applied) != 0 {
+		t.Fatalf("slowed %v without a look", r.applied)
+	}
+}
+
+// A job that a fresh look does not confirm must not hold up the next one.
+func TestActUnconfirmedJobDoesNotHoldUpAnother(t *testing.T) {
+	r := newRig(t, false)
+	both := func() sight {
+		s := busy()
+		s.report.Sessions = append(s.report.Sessions, activity.Session{ID: "s2", Pid: 30, Jobs: []activity.Job{{Pid: 40, Command: "make", Proven: true}}})
+		s.report.Uses = append(s.report.Uses, activity.Use{Member: activity.Member{Pid: 30, StartTicks: 300}}, activity.Use{Member: activity.Member{Pid: 40, StartTicks: 400}, Job: 40})
+		s.advice.Items = append(s.advice.Items, govern.Item{Resource: "cpu", Session: "s2", Pid: 40, Command: "hobb limit 40 --weight 20"})
+		return s
+	}
+	r.seen = both()
+	r.d.again = func() (activity.Report, error) {
+		rep := both().report
+		rep.Sessions[0].Jobs = nil // pid 20 is gone
+		return rep, nil
+	}
+	r.run(7 * time.Minute)
+	if len(r.applied) != 1 || r.applied[0] != "s2" {
+		t.Fatalf("applied = %v, want s2 only", r.applied)
 	}
 }

@@ -1,8 +1,11 @@
 package hook
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -85,12 +88,15 @@ func base() *fakeSnap {
 }
 
 type harness struct {
-	path   string
-	snap   *fakeSnap
-	now    time.Time
-	killed []string
-	endErr error
-	warns  []string
+	path      string
+	snap      *fakeSnap
+	now       time.Time
+	killed    []string
+	endErr    error
+	warns     []string
+	snapCalls int
+	fresh     func(since int64, agentPid int32, agentCreated int64) (bool, error)
+	envs      map[int32][]string
 }
 
 func newHarness(t *testing.T) *harness {
@@ -99,15 +105,22 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) deps() Deps {
 	return Deps{
-		Now:      func() time.Time { return h.now },
-		Snapshot: func() (engine.Snapshot, error) { return h.snap, nil },
-		Git:      fakeGit{},
-		Path:     h.path,
+		Now: func() time.Time { return h.now },
+		Snapshot: func() (engine.Snapshot, error) {
+			h.snapCalls++
+			return h.snap, nil
+		},
+		Fresh: h.fresh,
+		Git:   fakeGit{},
+		Path:  h.path,
 		EndKill: func(id string) error {
 			h.killed = append(h.killed, id)
 			return h.endErr
 		},
 		Warn: func(w string) { h.warns = append(h.warns, w) },
+		EnvSessions: func(pid int32) []string {
+			return h.envs[pid]
+		},
 	}
 }
 
@@ -198,6 +211,36 @@ func TestPostToolUseAttribution(t *testing.T) {
 	}
 	if launches != 3 {
 		t.Fatalf("%d launch events, want 3", launches)
+	}
+}
+
+// A process started by the agent's Bash call still records its launch when the
+// process inherits the session id in its environment. That marker is extra
+// evidence, not a reason to drop the recorded launch or to call it proven.
+func TestPostToolUseRecordsRealLaunchWithSessionEnvMarker(t *testing.T) {
+	h := newHarness(t)
+	startSession(t, h)
+	h.envs = map[int32][]string{}
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	h.snap.add(40, 13, 1500, "node.exe", wtA, "node agent-server.js")
+	h.snap.add(50, 45, 1600, "node.exe", wtA, "node detached-env-server.js")
+	h.envs[40] = []string{sid}
+	h.envs[50] = []string{sid}
+	h.now = time.UnixMilli(2500)
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	got := map[int32]session.Group{}
+	for _, g := range h.sessions(t)[0].Groups {
+		got[g.Root] = g
+	}
+	if g, ok := got[40]; !ok || !g.Proven {
+		t.Fatalf("real launch recorded as %+v (present=%t), want proven root 40", g, ok)
+	}
+	if g, ok := got[50]; !ok || g.Proven {
+		t.Fatalf("detached launch with env marker recorded as %+v (present=%t), want inferred root 50", g, ok)
 	}
 }
 
@@ -604,4 +647,129 @@ func TestClosedCallAndMissingToolUseIDStayInferred(t *testing.T) {
 			t.Fatalf("empty id groups = %+v, want inferred root 40", groups)
 		}
 	})
+}
+
+func TestQuietPostToolUseTakesNoSnapshot(t *testing.T) {
+	h := newHarness(t)
+	startSession(t, h)
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	h.fresh = func(since int64, agentPid int32, agentCreated int64) (bool, error) {
+		return false, nil
+	}
+	h.snapCalls = 0
+	h.now = time.UnixMilli(2500)
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if h.snapCalls != 0 {
+		t.Fatalf("took %d snapshots for a quiet command", h.snapCalls)
+	}
+	s := h.sessions(t)[0]
+	if len(s.Marks) != 1 || s.Marks[0].Done.IsZero() {
+		t.Fatalf("mark not closed: %+v", s.Marks)
+	}
+}
+
+func TestFreshProcessTakesSnapshotAndRecordsLaunch(t *testing.T) {
+	h := newHarness(t)
+	startSession(t, h)
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	h.fresh = func(since int64, agentPid int32, agentCreated int64) (bool, error) {
+		return true, nil
+	}
+	h.snap.add(40, 13, 1500, "node.exe", wtA, "node real-server.js")
+	h.snapCalls = 0
+	h.now = time.UnixMilli(2500)
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if h.snapCalls != 1 {
+		t.Fatalf("took %d snapshots, want 1", h.snapCalls)
+	}
+	if gs := h.sessions(t)[0].Groups; len(gs) != 1 || gs[0].Root != 40 {
+		t.Fatalf("groups = %+v, want root 40", gs)
+	}
+}
+
+func TestFreshErrorFallsBackToSnapshot(t *testing.T) {
+	h := newHarness(t)
+	startSession(t, h)
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	h.fresh = func(since int64, agentPid int32, agentCreated int64) (bool, error) {
+		return false, errors.New("cannot read")
+	}
+	h.snap.add(41, 13, 1500, "node.exe", wtA, "node real-server.js")
+	h.snapCalls = 0
+	h.now = time.UnixMilli(2500)
+	if err := h.send(t, `{"session_id":"`+sid+`","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"t1"}`); err != nil {
+		t.Fatal(err)
+	}
+	if h.snapCalls != 1 {
+		t.Fatalf("took %d snapshots, want 1", h.snapCalls)
+	}
+	if gs := h.sessions(t)[0].Groups; len(gs) != 1 || gs[0].Root != 41 {
+		t.Fatalf("groups = %+v, want root 41", gs)
+	}
+}
+
+func TestSessionStartCompactsLargeFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not trim the log")
+	}
+	h := newHarness(t)
+	h.now = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	start, err := json.Marshal(session.Event{Kind: session.Start, Time: h.now.Add(-40 * 24 * time.Hour), Session: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mark, err := json.Marshal(session.Event{Kind: session.Mark, Time: h.now.Add(-40 * 24 * time.Hour), Session: "old", ToolUse: "call"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := json.Marshal(session.Event{Kind: session.Done, Time: h.now.Add(-40 * 24 * time.Hour), Session: "old", ToolUse: "call"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	end, err := json.Marshal(session.Event{Kind: session.End, Time: h.now.Add(-40 * 24 * time.Hour), Session: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := string(start) + "\n" + strings.Repeat(string(mark)+"\n"+string(done)+"\n", 6000) + string(end) + "\n"
+	if err := os.WriteFile(h.path, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.path+".lock", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(h.path+".lock", old, old); err != nil {
+		t.Fatal(err)
+	}
+	startSession(t, h)
+	events, _, err := session.Read(h.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oldKinds []session.Kind
+	for _, e := range events {
+		if e.Session == "old" {
+			oldKinds = append(oldKinds, e.Kind)
+		}
+	}
+	if len(oldKinds) != 2 || oldKinds[0] != session.Start || oldKinds[1] != session.End {
+		t.Fatalf("old session events = %v, want start and end", oldKinds)
+	}
+	st, err := os.Stat(h.path)
+	if err != nil || st.Size() > 4096 {
+		t.Fatalf("file was not compacted: size %v err %v", st.Size(), err)
+	}
+	if _, err := os.Stat(h.path + ".compacted"); err != nil {
+		t.Fatalf("compaction stamp missing: %v", err)
+	}
 }

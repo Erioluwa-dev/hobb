@@ -55,7 +55,13 @@ func Append(path string, line []byte) error {
 
 // Write replaces the state file at path in one step, so a crash or a second
 // writer never leaves half of it.
-func Write(path string, b []byte) error {
+func Write(path string, b []byte) error { return write(path, b, false) }
+
+// WriteSync is Write that waits for the disk, for a file whose loss would
+// matter. Writers under a short lock use Write: a busy disk can take seconds.
+func WriteSync(path string, b []byte) error { return write(path, b, true) }
+
+func write(path string, b []byte, sync bool) error {
 	if err := Folder(path); err != nil {
 		return err
 	}
@@ -64,6 +70,9 @@ func Write(path string, b []byte) error {
 		return err
 	}
 	_, err = f.Write(b)
+	if err == nil && sync {
+		err = f.Sync()
+	}
 	if err = errors.Join(err, f.Close()); err == nil {
 		err = os.Rename(f.Name(), path)
 	}

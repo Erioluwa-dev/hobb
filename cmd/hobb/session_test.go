@@ -564,3 +564,24 @@ func TestEndPlanKeepsAListeningRenderOrBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionsHiddenCountFollowsTable(t *testing.T) {
+	t.Setenv("HOBB_HOME", t.TempDir())
+	path, err := session.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []session.Event{{Kind: session.Start, Session: "old-session", Time: time.Unix(1, 0)}, {Kind: session.End, Session: "old-session", Time: time.Unix(2, 0)}} {
+		if err := session.Append(path, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	if code := sessionsCmd(nil, &out, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	table, hidden := strings.Index(out.String(), "SESSION"), strings.Index(out.String(), "ended sessions hidden")
+	if table < 0 || hidden < table {
+		t.Fatalf("unexpected output: %s", out.String())
+	}
+}

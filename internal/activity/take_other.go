@@ -12,6 +12,15 @@ func Take(time.Duration, time.Duration, func(string)) (Report, error) {
 	return Report{}, errors.New("agent activity is only available on Linux so far")
 }
 
+// Sampler is the repeated reader; off Linux it has nothing to read yet.
+type Sampler struct{}
+
+func NewSampler() *Sampler { return &Sampler{} }
+
+func (s *Sampler) Take(time.Duration, time.Duration, func(string)) (Report, error) {
+	return Take(0, 0, nil)
+}
+
 // Ticks needs /proc too.
 func Ticks() uint64 { return 0 }
 

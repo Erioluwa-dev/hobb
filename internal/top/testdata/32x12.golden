@@ -1,0 +1,12 @@
+hobb  on   2 waiting   disk 87%
+! disk space is low
+! archive status unavailable
+CPU ▂▃▄▆▅▄▂ 2.1/4
+MEM 5.5 of 9.8 GB
+────────────────────────────────
+  STATE NAME         CPU     MEM
+> busy  map-maker   182%  3.6 GB
+        └ next bu…  180%  3.4 GB
+  idle  Update th…    0%  347 MB
+  wait  A long ag…    0%    0 MB
+  6 more below

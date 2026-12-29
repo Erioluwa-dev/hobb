@@ -409,6 +409,7 @@ func hookCmdWith(args []string, stdin io.Reader, stdout, stderr io.Writer, d end
 	err = hook.Handle(stdin, hook.Deps{
 		Now:         d.now,
 		Snapshot:    d.snapshot,
+		Fresh:       platform.Fresh,
 		Git:         d.git,
 		Path:        path,
 		EndKill:     func(id string) error { return endKillWith(id, d) },
@@ -433,6 +434,7 @@ func sessionsCmd(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("sessions", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "emit JSON sessions with their live groups")
+	all := fs.Bool("all", false, "include ended sessions with no live groups")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -460,16 +462,31 @@ func sessionsCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "no sessions recorded (wire them up with `hobb hooks print`)")
 		return 0
 	}
+	hidden := 0
+	if !*all {
+		shown := views[:0]
+		for _, v := range views {
+			if v.Status == "ended" && len(v.Live) == 0 {
+				hidden++
+				continue
+			}
+			shown = append(shown, v)
+		}
+		views = shown
+	}
 	if err := writeSessions(stdout, views, time.Now()); err != nil {
 		fmt.Fprintf(stderr, "hobb: %v\n", err)
 		return 1
+	}
+	if hidden > 0 {
+		fmt.Fprintf(stdout, "%d ended sessions hidden (--all)\n", hidden)
 	}
 	return 0
 }
 
 func writeSessions(w io.Writer, views []app.SessionView, now time.Time) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "SESSION\tAGENT\tSTATUS\tSTARTED\tWORKTREE\tLIVE GROUPS")
+	fmt.Fprintln(tw, "SESSION\tAGENT\tSTATUS\tAGE\tWORKTREE\tLIVE GROUPS")
 	for _, v := range views {
 		started := "-"
 		if !v.Started.IsZero() {

@@ -157,7 +157,7 @@ func match(groups []model.Group, opt Options) ([]model.Group, error) {
 				out = append(out, g)
 			}
 		case BySession:
-			if g.Session != "" && g.Session == opt.Session {
+			if g.Session != "" && g.Session == opt.Session && !g.SessionEnv {
 				out = append(out, g)
 			}
 		default:
@@ -207,6 +207,9 @@ func staleBlock(g model.Group) string {
 	case model.Orphaned:
 		return ""
 	case model.Detached:
+		if g.SessionEnv {
+			return "merged, but its environment names a live session"
+		}
 		if g.Session != "" {
 			return "merged, but the agent session that launched it is still live"
 		}

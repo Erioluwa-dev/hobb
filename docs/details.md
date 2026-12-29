@@ -63,6 +63,50 @@ that after the `--`: `hobb run --mem 3G -- env HOME=/some/where <command>`.
 If hobb cannot set the limits (no systemd, or a job in a service that is not its agent's),
 it says so and runs the command as it is.
 
+## Watching it live
+
+`hobb top` shows the machine on one screen and refreshes every 2 seconds. It only
+looks: nothing on it stops, limits or archives anything.
+
+```text
+hobb  on   2 waiting   disk 87%
+! disk space is low
+! archive status unavailable
+CPU ▂▃▄▆▅▄▂  2.1 of 4 cores     MEM ██████░░░░░░ 5.5 of 9.8 GB
+─ AGENTS ───────────────────────────────────────────────────────────────────────
+  STATE   AGENT    NAME                            CPU      MEM QUIET PORTS
+> busy    worker   map-maker                      182%   3.6 GB   now 3000
+                   └ next build                   180%   3.4 GB       3000
+  idle    worker   Update the admin page            0%   347 MB    2d 3110 +1
+  waiting worker   A long agent name for a tas…     0%     0 MB   now
+  shell   worker   地図作成                         0%     0 MB   now
+  5 more below
+─ ROOM ─────────────────────────────────────────────────────────────────────────
+ STATE AGENT        JOB               MEM CORES   TIME  SHORT
+ hold  map-maker    next build     3.0 GB     2     1h
+ hold  elm          tests          1.0 GB     1     1m
+ wait  reader       cargo test     3.0 GB     2     5m  1.0 GB and 1 core
+ wait  pine         build          4.0 GB     3     1m  2.0 GB and 2 cores
+─ WHAT HOBB DID ────────────────────────────────────────────────────────────────
+10:54  job 0 stopped because its memory limit was reached
+10:53  job 1 stopped because its memory limit was reached
+10:52  job 2 stopped because its memory limit was reached
+10:51  job 3 stopped because its memory limit was reached
+enter jobs  / filter  s sort  p pause  ? help  q quit
+```
+
+- The first lines say what is wrong now. Each problem starts with `!`.
+- AGENTS lists the busy ones first, each with its three biggest jobs. QUIET is how
+  long ago the session last did something.
+- ROOM shows who holds memory and CPUs from `hobb run`, and who waits. SHORT is
+  what a waiting job still needs.
+- WHAT HOBB DID is the end of `hobb actions`.
+
+Keys: arrows to choose an agent, `enter` for all its jobs, `/` to filter, `s` to
+sort, `p` to pause, `?` for help, `q` to quit. `--interval 5s` looks less often,
+`--once` prints one screen and leaves, and `--no-color` or `NO_COLOR` turns colour
+off. It works on Linux.
+
 ## Which sessions are never archived
 
 One that is working, has a job running, has a terminal attached, holds a port
@@ -101,6 +145,8 @@ A limited job runs at full speed while the machine is free and gets a small
 share when other work waits. It is never moved or stopped, and the limit is gone
 after a reboot. `advise` goes by how long work waited, not by load, so a busy
 machine where nothing waits is left alone. `watch` raises it after five minutes.
+CPU use is the average since the last look, 15 seconds in the default watch, so
+a short burst counts for little.
 
 - A job that is all of its own systemd service gets a lower CPU weight there,
   and with `--quota` a ceiling. It then yields to other services, not to work in
@@ -163,8 +209,11 @@ Next to the two closest tools, on a 4-core VPS with 12 live agent sessions and
 | Planted jobs tied to their session | **3 of 4** | 1 of 4 | 0 of 4 |
 
 200 ms of hobb's look is waiting, to measure CPU use. Left on all day,
-`hobb watch --alerts --history` took 0.5% of one core and 13 MB on the
-same VPS, measured over 25 minutes.
+`hobb watch` takes about 0.7% of one core and 14 MB on the same VPS, measured on
+2026-12-29 for 90 seconds while little ran. The version before it took 0.9% next to
+it, and had averaged 3.2% over 13 hours of real work with many agents. Looking every
+2 seconds, the new one took 2.4% where the old one took 11.4%. `hobb top` takes about
+4% of one core while it is open.
 
 To be fair to the others: abtop and agtop also read transcripts to show tokens,
 cost and context use, which hobb does not do and which costs them time. The

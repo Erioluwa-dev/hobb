@@ -7,13 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Erioluwa-dev/hobb/internal/act"
+	"github.com/Erioluwa-dev/hobb/internal/actionlog"
 	"github.com/Erioluwa-dev/hobb/internal/activity"
 	"github.com/Erioluwa-dev/hobb/internal/govern"
 	"github.com/Erioluwa-dev/hobb/internal/health"
@@ -29,18 +29,11 @@ const actionsMax = 1 << 20 // bytes of actions.jsonl before it is set aside
 
 // action is one thing hobb did by itself. Text must not hold command
 // lines, prompts or environment values.
-type action struct {
-	Time    time.Time `json:"time"`
-	Type    string    `json:"type"`
-	Action  string    `json:"action"` // limit, undo, archive or told
-	Session string    `json:"session"`
-	Text    string    `json:"text"`
-}
+type action = actionlog.Action
 
 // sight is what one round of watch saw.
 type sight struct {
 	report activity.Report
-	since  uint64 // activity.Ticks from before the report
 	advice govern.Advice
 	// readings are the machine's health, read whether or not ok.
 	readings []health.Reading
@@ -86,7 +79,7 @@ func (a *actor) fail(what string, err error) {
 
 // record prints an act and keeps it for hobb actions.
 func (a *actor) record(kind, session, text string) {
-	line, err := json.Marshal(action{a.now(), "action", kind, session, text})
+	line, err := json.Marshal(action{Time: a.now(), Type: "action", Action: kind, Session: session, Text: text})
 	if err != nil {
 		a.fail("act not recorded", err)
 		return
@@ -115,6 +108,9 @@ func (a *actor) tellOnce(session, key, text string) {
 // cpuDuty makes the job that keeps the CPU short yield, and takes that off
 // again. internal/act decides when.
 type cpuDuty struct {
+	// again looks at everything anew: the watch loop's own look may hold
+	// details from up to a minute ago.
+	again   func() (activity.Report, error)
 	machine *act.Machine
 	state   string // file that keeps what must outlive a restart
 	saved   []byte
@@ -136,7 +132,8 @@ func newCPUDuty(state string) *cpuDuty {
 	}
 	saved, _ := json.Marshal(s) // cannot fail for a State
 	return &cpuDuty{machine: act.New(s), state: state, saved: saved,
-		list: govern.ListAuto, apply: govern.ApplyAuto, undo: govern.UndoAuto,
+		again: func() (activity.Report, error) { return activity.Take(0, 3*time.Hour, func(string) {}) },
+		list:  govern.ListAuto, apply: govern.ApplyAuto, undo: govern.UndoAuto,
 		own:     func([]activity.Member) bool { return false },
 		pretend: map[string]govern.Record{}, lifted: map[string]bool{}}
 }
@@ -192,7 +189,7 @@ func (d *cpuDuty) round(a *actor, s sight) {
 		d.lift(a, u, held[u.Job])
 	}
 	for _, j := range decision.Limit {
-		d.limit(a, j, targets[j], s.since)
+		d.limit(a, j, targets[j])
 	}
 	d.save(a)
 }
@@ -226,13 +223,49 @@ func (d *cpuDuty) culprits(s sight, starts map[int32]uint64, members map[int32][
 	return out
 }
 
-func (d *cpuDuty) limit(a *actor, j act.Job, t target, since uint64) {
+// confirmed finds j in a fresh report, unless it now is or holds an agent.
+func confirmed(rep activity.Report, j act.Job) (target, bool) {
+	same := false
+	for _, u := range rep.Uses {
+		if u.Pid == j.Pid && u.StartTicks == j.Start {
+			same = true
+		}
+		if u.Pid != j.Pid && u.Job != j.Pid {
+			continue
+		}
+		if slices.ContainsFunc(rep.Sessions, func(se activity.Session) bool { return se.Pid == u.Pid }) {
+			return target{}, false
+		}
+	}
+	for _, se := range rep.Sessions {
+		for _, job := range se.Jobs {
+			if same && se.ID == j.Session && job.Pid == j.Pid && job.Proven {
+				return target{se, job}, true
+			}
+		}
+	}
+	return target{}, false
+}
+
+func (d *cpuDuty) limit(a *actor, j act.Job, t target) {
 	name := fmt.Sprintf("job %d (%s)", j.Pid, label.From(t.job.Command))
 	if a.dry {
 		d.pretend[fmt.Sprintf("job-%d", j.Pid)] = govern.Record{ID: fmt.Sprintf("job-%d", j.Pid), State: govern.RecordApplied,
 			Session: j.Session, Pid: j.Pid, Start: j.Start, Label: label.From(t.job.Command), Auto: true}
 		d.machine.Limited(j, a.now())
 		a.record("limit", j.Session, "would limit "+name+": it has kept the CPU short for 5 minutes")
+		return
+	}
+	since := activity.Ticks()
+	rep, err := d.again()
+	if err != nil {
+		d.machine.Refused(j)
+		a.fail("could not limit "+name, err)
+		return
+	}
+	t, ok := confirmed(rep, j)
+	if !ok {
+		d.machine.Refused(j) // so that it does not hold up another job
 		return
 	}
 	switch _, err := d.apply(t.session, t.job, since); {
@@ -372,27 +405,8 @@ type actionLog struct {
 
 // readActions reads the older file, then the current one, so the newest is last.
 func readActions(path string) (actionLog, error) {
-	var l actionLog
-	for _, p := range []string{path + ".1", path} {
-		b, err := os.ReadFile(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return l, err
-		}
-		for line := range bytes.SplitSeq(bytes.TrimSpace(b), []byte("\n")) {
-			var a action
-			switch {
-			case len(line) == 0:
-			case json.Unmarshal(line, &a) != nil:
-				l.bad++
-			default:
-				l.all = append(l.all, a)
-			}
-		}
-	}
-	return l, nil
+	l, err := actionlog.Read(path)
+	return actionLog{all: l.All, bad: l.Bad}, err
 }
 
 func actionsCmd(args []string, stdout, stderr io.Writer) int {
@@ -433,7 +447,7 @@ func actionsCmd(args []string, stdout, stderr io.Writer) int {
 		_, err = fmt.Fprintln(stdout, "hobb has done nothing by itself")
 	default:
 		for _, a := range l.all {
-			if _, err = fmt.Fprintf(stdout, "%s  %-7s  %s  %s\n", a.Time.Local().Format("2006-01-02 15:04"), a.Action, a.Session, a.Text); err != nil {
+			if _, err = fmt.Fprintf(stdout, "%s  %-7s  %s  %s\n", a.Time.Local().Format("2006-01-02 15:04"), a.Action, model.ShortID(a.Session), a.Text); err != nil {
 				break
 			}
 		}

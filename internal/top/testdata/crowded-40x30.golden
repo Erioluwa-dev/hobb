@@ -1,0 +1,30 @@
+hobb  on
+! 3 services failed
+CPU ▂▂▄▄▆▆▄▆▆▆ 3.2/4
+MEM 6.0 of 8.0 GB
+─ AGENTS ───────────────────────────────
+  STATE NAME                 CPU     MEM
+  busy  orchard             282%  3.0 GB
+        ├ index 12           36%  396 MB
+        ├ index 11           33%  363 MB
+        ├ index 10           30%  330 MB
+        └ +9 more
+  idle  harbor                0%  119 MB
+  idle  lantern               0%  128 MB
+  idle  willow                0%  137 MB
+  idle  summit                0%  146 MB
+  idle  garden                0%  155 MB
+  idle  ridge                 0%  164 MB
+  idle  bay                   0%  173 MB
+  idle  field                 0%  182 MB
+  idle  dune                  0%  191 MB
+  ?     cove                  0%  200 MB
+  ?     inlet                 0%  209 MB
+  ?     moss                  0%  218 MB
+  ?     brook                 0%  227 MB
+─ ROOM ─────────────────────────────────
+1.0 GB and 1 core free
+─ WHAT HOBB DID ────────────────────────
+21:21      archived projects, freed 83 …
+Mon 21:21  build hit limit at 2 GB
+Thu 21:21  released port 7400

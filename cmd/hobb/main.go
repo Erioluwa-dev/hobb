@@ -20,8 +20,10 @@ import (
 )
 
 const usage = `usage:
+  hobb top [--interval 2s] [--once] [--no-color]
+                                  show the live machine dashboard
   hobb ps [--all] [--json]   list dev process groups
-  hobb port <n>              show the group listening on port n
+  hobb port <n> [--json]     show the group listening on port n
   hobb kill <pid|:port> | --orphaned | --stale | --session <id>
                  [--dry-run] [--yes] [--older-than <duration>]
                                   kill whole groups after showing the plan
@@ -62,7 +64,7 @@ const usage = `usage:
                                   worktree (its branch stays); shows the plan unless --yes is given
   hobb archive keep <cwd|session id> | --list | --remove <x>
                                   never archive this folder or session by itself
-  hobb sessions [--json]     agent sessions and the groups they launched
+  hobb sessions [--all] [--json]     agent sessions and the groups they launched
   hobb ask <pid|:port> [--from <name>] [--note <text>] [--wait <duration>] [--json]
                                   open an inquiry: who to ask before killing, and the message to send;
                                   --wait exits 0 when answered, 3 on timeout (a timeout is not consent)
@@ -94,6 +96,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "top":
+		return topCmd(args[1:], stdout, stderr)
 	case "ps":
 		return ps(args[1:], stdout, stderr)
 	case "port":
@@ -224,13 +228,20 @@ func ps(args []string, stdout, stderr io.Writer) int {
 }
 
 func port(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
+	fs := flag.NewFlagSet("port", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	asJSON := fs.Bool("json", false, "emit JSON")
+	pos, err := parseMixed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 1 {
 		fmt.Fprintf(stderr, "port takes exactly one port number\n%s", usage)
 		return 2
 	}
-	n, err := strconv.ParseUint(args[0], 10, 16)
+	n, err := strconv.ParseUint(pos[0], 10, 16)
 	if err != nil || n == 0 {
-		fmt.Fprintf(stderr, "invalid port %q\n", args[0])
+		fmt.Fprintf(stderr, "invalid port %q\n", pos[0])
 		return 2
 	}
 	res, snap, err := build(stderr)
@@ -242,6 +253,9 @@ func port(args []string, stdout, stderr io.Writer) int {
 	if !found {
 		fmt.Fprintln(stdout, msg)
 		return 1
+	}
+	if *asJSON {
+		return writeJSON(stdout, stderr, g)
 	}
 	if err := render.Detail(stdout, g, time.Now()); err != nil {
 		fmt.Fprintf(stderr, "hobb: %v\n", err)

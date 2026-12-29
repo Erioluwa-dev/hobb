@@ -34,7 +34,7 @@ func NewRecord(id, session, command string, pid int32, start uint64, weight, quo
 }
 
 func readBootID() string {
-	b, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	b, err := readFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {
 		return ""
 	}
@@ -125,7 +125,7 @@ func readRecords() ([]Record, error) {
 }
 
 func loadRecords(path string) ([]Record, error) {
-	b, err := os.ReadFile(path)
+	b, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []Record{}, nil
 	}

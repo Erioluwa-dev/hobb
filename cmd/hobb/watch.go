@@ -97,6 +97,8 @@ func watchCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	enc := json.NewEncoder(stdout)
+	units := health.NewUnitCache()
+	sampler := activity.NewSampler()
 	var last *activity.Report
 	var rec recording
 	var acting *actor
@@ -115,10 +117,10 @@ func watchCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	for {
-		result := health.Read(&t, warn)
+		result := health.ReadCached(&t, warn, units)
 		// One look at the processes serves advice, changes, acts and history.
 		seen := sight{since: activity.Ticks()}
-		r, err := activity.Take(govern.Look, 3*time.Hour, warn)
+		r, err := sampler.Take(govern.Look, 3*time.Hour, warn)
 		if err != nil {
 			warn(err.Error())
 		}

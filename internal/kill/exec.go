@@ -318,6 +318,8 @@ func WritePlan(w io.Writer, plan Plan) error {
 		}
 		switch {
 		case it.Blocked != "" || g.State != model.Detached:
+		case g.SessionEnv:
+			fmt.Fprintln(w, "    WARNING: detached; its environment names a live session that may be using it")
 		case g.Session != "" && g.SessionProven:
 			fmt.Fprintln(w, "    WARNING: detached; the agent session that launched it is still live and may be using it")
 		case g.Session != "":

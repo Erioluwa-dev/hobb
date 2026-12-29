@@ -1,0 +1,24 @@
+hobb  on
+! 3 services failed: orchard-index.service, harbor-preview.service,
+! lantern-sync.service
+CPU ▂▂▄▄▆▆▄▆▆▆  3.2 of 4 cores     MEM █████████░░░ 6.0 of 8.0 GB
+─ AGENTS ───────────────────────────────────────────────────────────────────────
+  STATE   AGENT    NAME                            CPU      MEM QUIET PORTS
+  busy    worker   orchard                        282%   3.0 GB   now
+                   ├ index 12                      36%   396 MB
+                   ├ index 11                      33%   363 MB
+                   ├ index 10                      30%   330 MB
+                   └ +9 more
+  idle    cmdcode  harbor                           0%   119 MB   28s 7400 +1
+  idle    worker   lantern                          0%   128 MB    5m
+  idle    worker   willow                           0%   137 MB    3d
+  idle    worker   summit                           0%   146 MB    4h
+  idle    worker   garden                           0%   155 MB    5h
+  8 more below
+─ ROOM ─────────────────────────────────────────────────────────────────────────
+1.0 GB and 1 core free
+─ WHAT HOBB DID ────────────────────────────────────────────────────────────────
+21:21      archived an idle session in projects, 83 MB freed
+Mon 21:21  build hit its memory cap at 2 GB
+Thu 21:21  released port 7400
+enter jobs  / filter  s sort  p pause  ? help  q quit

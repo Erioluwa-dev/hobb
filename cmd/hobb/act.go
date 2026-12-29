@@ -7,13 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Erioluwa-dev/hobb/internal/act"
+	"github.com/Erioluwa-dev/hobb/internal/actionlog"
 	"github.com/Erioluwa-dev/hobb/internal/activity"
 	"github.com/Erioluwa-dev/hobb/internal/govern"
 	"github.com/Erioluwa-dev/hobb/internal/health"
@@ -29,13 +29,7 @@ const actionsMax = 1 << 20 // bytes of actions.jsonl before it is set aside
 
 // action is one thing hobb did by itself. Text must not hold command
 // lines, prompts or environment values.
-type action struct {
-	Time    time.Time `json:"time"`
-	Type    string    `json:"type"`
-	Action  string    `json:"action"` // limit, undo, archive or told
-	Session string    `json:"session"`
-	Text    string    `json:"text"`
-}
+type action = actionlog.Action
 
 // sight is what one round of watch saw.
 type sight struct {
@@ -86,7 +80,7 @@ func (a *actor) fail(what string, err error) {
 
 // record prints an act and keeps it for hobb actions.
 func (a *actor) record(kind, session, text string) {
-	line, err := json.Marshal(action{a.now(), "action", kind, session, text})
+	line, err := json.Marshal(action{Time: a.now(), Type: "action", Action: kind, Session: session, Text: text})
 	if err != nil {
 		a.fail("act not recorded", err)
 		return
@@ -372,27 +366,8 @@ type actionLog struct {
 
 // readActions reads the older file, then the current one, so the newest is last.
 func readActions(path string) (actionLog, error) {
-	var l actionLog
-	for _, p := range []string{path + ".1", path} {
-		b, err := os.ReadFile(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return l, err
-		}
-		for line := range bytes.SplitSeq(bytes.TrimSpace(b), []byte("\n")) {
-			var a action
-			switch {
-			case len(line) == 0:
-			case json.Unmarshal(line, &a) != nil:
-				l.bad++
-			default:
-				l.all = append(l.all, a)
-			}
-		}
-	}
-	return l, nil
+	l, err := actionlog.Read(path)
+	return actionLog{all: l.All, bad: l.Bad}, err
 }
 
 func actionsCmd(args []string, stdout, stderr io.Writer) int {
@@ -433,7 +408,7 @@ func actionsCmd(args []string, stdout, stderr io.Writer) int {
 		_, err = fmt.Fprintln(stdout, "hobb has done nothing by itself")
 	default:
 		for _, a := range l.all {
-			if _, err = fmt.Fprintf(stdout, "%s  %-7s  %s  %s\n", a.Time.Local().Format("2006-01-02 15:04"), a.Action, a.Session, a.Text); err != nil {
+			if _, err = fmt.Fprintf(stdout, "%s  %-7s  %s  %s\n", a.Time.Local().Format("2006-01-02 15:04"), a.Action, model.ShortID(a.Session), a.Text); err != nil {
 				break
 			}
 		}

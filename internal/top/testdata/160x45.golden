@@ -1,0 +1,45 @@
+hobb  on   2 waiting   disk 87%
+! disk space is low
+! archive status unavailable
+CPU ▂▃▄▆▅▄▂  2.1 of 4 cores     MEM ██████░░░░░░ 5.5 of 9.8 GB
+─ AGENTS ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  STATE   AGENT    NAME                                                            CPU      MEM QUIET PORTS          WHY
+> busy    worker   map-maker                                                      182%   3.6 GB   now 3000           building the map
+                   └ next build                                                   180%   3.4 GB       3000
+  idle    worker   Update the admin page                                            0%   347 MB    2d 3110 +1
+  waiting worker   A long agent name for a task that exceeds forty four cells       0%     0 MB   now                waiting for room
+  shell   worker   地図作成                                                         0%     0 MB   now
+  ended            cedar                                                            0%     0 MB   now
+  unknown          birch                                                            0%     0 MB   now
+  busy             elm                                                              0%     0 MB   now
+  idle             ash                                                              0%     0 MB   now
+  waiting          pine                                                             0%     0 MB   now
+─ ROOM ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ STATE AGENT        JOB               MEM CORES   TIME  SHORT
+ hold  map-maker    next build     3.0 GB     2     1h
+ hold  elm          tests          1.0 GB     1     1m
+ wait  reader       cargo test     3.0 GB     2     5m  1.0 GB and 1 core
+ wait  pine         build          4.0 GB     3     1m  2.0 GB and 2 cores
+─ WHAT HOBB DID ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+10:54  job 0 stopped because its memory limit was reached
+10:53  job 1 stopped because its memory limit was reached
+10:52  job 2 stopped because its memory limit was reached
+10:51  job 3 stopped because its memory limit was reached
+10:50  job 4 stopped because its memory limit was reached
+10:49  job 5 stopped because its memory limit was reached
+10:48  job 6 stopped because its memory limit was reached
+10:47  job 7 stopped because its memory limit was reached
+10:46  job 8 stopped because its memory limit was reached
+10:45  job 9 stopped because its memory limit was reached
+10:44  job 10 stopped because its memory limit was reached
+10:43  job 11 stopped because its memory limit was reached
+
+
+
+
+
+
+
+
+
+enter jobs  / filter  s sort  p pause  ? help  q quit

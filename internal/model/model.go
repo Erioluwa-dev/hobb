@@ -127,6 +127,7 @@ type Group struct {
 	// Session is the agent session that recorded launching this group.
 	Session       string `json:"session,omitempty"`
 	SessionProven bool   `json:"sessionProven,omitempty"`
+	SessionEnv    bool   `json:"sessionEnv,omitempty"`
 	// Claim is set when an agent keeps or releases the group, or has been
 	// asked to.
 	Claim *Claim `json:"claim,omitempty"`

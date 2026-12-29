@@ -1,0 +1,30 @@
+hobb  on   2 waiting   disk 87%
+! disk space is low
+! archive status unavailable
+CPU ▂▃▄▆▅▄▂ 2.1/4
+MEM 5.5 of 9.8 GB
+─ AGENTS ───────────────────────────────
+  STATE NAME                 CPU     MEM
+> busy  map-maker           182%  3.6 GB
+        └ next build        180%  3.4 GB
+  idle  Update the admin …    0%  347 MB
+  wait  A long agent name…    0%    0 MB
+  shell 地図作成              0%    0 MB
+  ended cedar                 0%    0 MB
+  ?     birch                 0%    0 MB
+  busy  elm                   0%    0 MB
+  idle  ash                   0%    0 MB
+  wait  pine                  0%    0 MB
+─ ROOM ─────────────────────────────────
+hold map-maker 3.0 GB 2 cores
+hold elm 1.0 GB 1 core
+wait reader 3.0 GB 2 cores
+wait pine 4.0 GB 3 cores
+─ WHAT HOBB DID ────────────────────────
+10:54  job 0 hit its memory limit
+10:53  job 1 hit its memory limit
+10:52  job 2 hit its memory limit
+10:51  job 3 hit its memory limit
+10:50  job 4 hit its memory limit
+10:49  job 5 hit its memory limit
+10:48  job 6 hit its memory limit

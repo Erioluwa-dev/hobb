@@ -285,20 +285,30 @@ func (e Entrance) Failed(j Job) {
 // Budget is what may be used now. It measures the CPU for look; 0 goes by what
 // was granted alone.
 func (e Entrance) Budget(look time.Duration) (Budget, error) {
+	b, _, err := e.budget(look, false)
+	return b, err
+}
+
+// BudgetWithCPU reads the granted jobs' CPU time without waiting.
+func (e Entrance) BudgetWithCPU() (Budget, time.Duration, error) {
+	return e.budget(0, true)
+}
+
+func (e Entrance) budget(look time.Duration, readCPU bool) (Budget, time.Duration, error) {
 	pl, err := e.place()
 	if errors.Is(err, ErrNoManager) {
 		pl, err = e.placeAt(usualRoot()) // in a sandbox; looking needs no more
 	}
 	if err != nil {
-		return Budget{}, err
+		return Budget{}, 0, err
 	}
 	l, err := e.peek()
 	if err != nil {
-		return Budget{}, err
+		return Budget{}, 0, err
 	}
 	r, err := e.room(l, pl)
 	if err != nil {
-		return Budget{}, err
+		return Budget{}, 0, err
 	}
 	b := Budget{Memory: r.Memory, Total: pl.total, Cores: r.CPUs, CPUs: e.CPUs, Holding: []Use{}, Waiting: []Use{}}
 	if look > 0 {
@@ -326,7 +336,11 @@ func (e Entrance) Budget(look time.Duration) (Budget, error) {
 	for _, w := range l.Waiting {
 		b.Waiting = append(b.Waiting, use(w.Grant, 0))
 	}
-	return b, nil
+	var cpu time.Duration
+	if readCPU {
+		cpu = e.cpuUsed(l)
+	}
+	return b, cpu, nil
 }
 
 // Used is the memory the job's scope holds, without what the kernel can drop.

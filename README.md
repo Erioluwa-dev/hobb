@@ -111,6 +111,7 @@ On Windows, `install.ps1` installs the commands that work there: `ps`, `port`,
 ## Use it yourself
 
 ```bash
+hobb top                # a live screen: who is busy, with what, and what hobb did; it only looks
 hobb agents             # every agent session, its jobs, and which are unused
 hobb budget             # how much may be used now, who holds the rest, who waits
 hobb run --mem 3G --cpus 2 -- <command>   # wait for a turn, then run with that much kept for it
@@ -156,7 +157,7 @@ On a 4-core VPS with 12 live agent sessions, hobb found all 12 and tied 3 of
 [agtop](https://github.com/MBrassey/agtop), found 11 and 4 sessions and tied 1 and
 0 jobs; they also show tokens and cost, which hobb does not. We planted the
 jobs ourselves, so they favour what hobb is built for. The watcher takes about
-0.5% of one core. [Methods, full tables and limits](docs/details.md#compared-with-abtop-and-agtop).
+0.7% of one core on a quiet machine, more on a busy one. [Methods, full tables and limits](docs/details.md#compared-with-abtop-and-agtop).
 
 It is young. It runs on its author's server, where capping and archiving have
 worked in real sessions. Slowing a CPU hog without being asked has so far run only

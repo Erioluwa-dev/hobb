@@ -3,6 +3,7 @@ package health
 import (
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -67,6 +68,61 @@ func TestOneOffRunsAreNotServices(t *testing.T) {
 		if got := oneOff.MatchString(unit); got != want {
 			t.Errorf("%s: got %v", unit, got)
 		}
+	}
+}
+
+func TestFailedUnitsReusedForTenSeconds(t *testing.T) {
+	calls := 0
+	now := time.Unix(1_700_000_000, 0)
+	old := systemctlFailed
+	systemctlFailed = func() ([]byte, error) {
+		calls++
+		return []byte("demo.service loaded failed failed Demo\nrun-u12.service loaded failed failed one off\n"), nil
+	}
+	defer func() { systemctlFailed = old }()
+	c := NewUnitCache()
+	c.now = func() time.Time { return now }
+	var tr Tracker
+	units := func(r Result) []string {
+		var keys []string
+		for _, rd := range r.Readings {
+			if strings.HasPrefix(rd.Key, "unit:") {
+				keys = append(keys, rd.Key)
+			}
+		}
+		return keys
+	}
+	read := func(cached bool) Result {
+		if cached {
+			return ReadCached(&tr, func(string) {}, c)
+		}
+		return Read(&tr, func(string) {})
+	}
+	r := read(true)
+	if calls != 1 || !r.Sources["unit:*"] || !slices.Equal(units(r), []string{"unit:demo.service"}) {
+		t.Fatalf("first read: calls %d, %v", calls, units(r))
+	}
+	now = now.Add(9 * time.Second)
+	r = read(true)
+	if calls != 1 || !r.Sources["unit:*"] || !slices.Equal(units(r), []string{"unit:demo.service"}) {
+		t.Fatalf("cached read: calls %d, %v", calls, units(r))
+	}
+	now = now.Add(time.Second)
+	r = read(true)
+	if calls != 2 || !slices.Equal(units(r), []string{"unit:demo.service"}) {
+		t.Fatalf("after 10 s: calls %d, %v", calls, units(r))
+	}
+	// A 15 s watch asks systemd every round.
+	for i := range 3 {
+		now = now.Add(15 * time.Second)
+		r = read(true)
+		if calls != 3+i || !slices.Equal(units(r), []string{"unit:demo.service"}) {
+			t.Fatalf("round %d: calls %d, %v", i, calls, units(r))
+		}
+	}
+	_ = read(false)
+	if calls != 6 {
+		t.Fatalf("plain Read did not ask afresh: calls %d", calls)
 	}
 }
 

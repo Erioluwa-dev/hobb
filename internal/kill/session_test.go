@@ -157,3 +157,78 @@ func TestStaleBlockNamesLiveSession(t *testing.T) {
 		t.Fatalf("blocked %q", plan.Items[0].Blocked)
 	}
 }
+
+func TestEnvironmentSessionCannotCreateSessionKill(t *testing.T) {
+	g := inSession(group(model.Orphaned, wtB, time.Hour, proc(20, 1, 1)), sid)
+	g.SessionEnv = true
+	p, err := MakePlan([]model.Group{g}, Options{Target: BySession, Session: sid}, ctx())
+	if err == nil && len(p.Killable()) != 0 {
+		t.Fatal("environment allowed a session kill")
+	}
+}
+
+func TestEnvironmentDoesNotExpandBulkKills(t *testing.T) {
+	for _, target := range []Target{AllOrphaned, AllStale} {
+		before := merged(group(model.Detached, wtB, time.Hour, proc(20, 1, 1)))
+		after := before
+		after.Session, after.SessionEnv = sid, true
+		a, errA := MakePlan([]model.Group{before}, Options{Target: target}, ctx())
+		b, errB := MakePlan([]model.Group{after}, Options{Target: target}, ctx())
+		if errA != nil && errB == nil && len(b.Killable()) > 0 {
+			t.Fatal("new killable group")
+		}
+		if errA == nil && errB == nil && len(b.Killable()) > len(a.Killable()) {
+			t.Fatal("more killable groups")
+		}
+	}
+}
+
+// A live session's environment marker makes its group detached, never a
+// target for --orphaned, --stale or --session. A group released by an agent is
+// judged by its claim as before, except that --session still needs proof.
+func TestEnvironmentOnlyGroupIsNeverSessionTarget(t *testing.T) {
+	live := func() model.Group {
+		g := merged(group(model.Detached, wtB, time.Hour, proc(20, 1, 1)))
+		g.Session, g.SessionEnv, g.SessionProven = sid, true, false
+		g.Reasons = append([]string{"its environment names claude session ab12cd34, still live"}, g.Reasons...)
+		return g
+	}
+	if _, err := MakePlan([]model.Group{live()}, Options{Target: AllOrphaned}, ctx()); !errors.Is(err, ErrNoMatch) {
+		t.Fatalf("--orphaned took a live environment group: %v", err)
+	}
+	plan, err := MakePlan([]model.Group{live()}, Options{Target: AllStale}, ctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Killable()) != 0 || !strings.Contains(plan.Items[0].Blocked, "environment names") {
+		t.Fatalf("--stale plan = %+v, want blocked by environment evidence", plan.Items)
+	}
+	if _, err := MakePlan([]model.Group{live()}, Options{Target: BySession, Session: sid}, ctx()); !errors.Is(err, ErrNoMatch) {
+		t.Fatalf("--session took a live environment group: %v", err)
+	}
+
+	releasedEnv := func() model.Group {
+		g := merged(group(model.Orphaned, wtB, time.Hour, proc(30, 1, 1)))
+		g.Session, g.SessionEnv, g.SessionProven = sid, true, false
+		g.Claim = &model.Claim{Verdict: model.Release, By: "bob", At: now}
+		g.Reasons = append([]string{"released by bob"}, g.Reasons...)
+		return g
+	}
+	for name, target := range map[string]Target{"orphaned": AllOrphaned, "stale": AllStale} {
+		g := releasedEnv()
+		plan, err := MakePlan([]model.Group{g}, Options{Target: target}, ctx())
+		if err != nil || len(plan.Killable()) != 1 {
+			t.Fatalf("released %s target: plan=%+v err=%v, want killable as before", name, plan.Items, err)
+		}
+		k := newKiller(g)
+		var out bytes.Buffer
+		code := Run([]model.Group{g}, Options{Target: target, Yes: true}, ctx(),
+			Env{Stdout: &out, Stderr: &out, Killer: k, LogPath: filepath.Join(t.TempDir(), "k.jsonl")})
+		if code != 0 || !slices.Equal(k.killed, []int32{30}) {
+			t.Fatalf("released %s target: exit %d killed %v\n%s", name, code, k.killed, out.String())
+		}
+	}
+	if _, err := MakePlan([]model.Group{releasedEnv()}, Options{Target: BySession, Session: sid}, ctx()); !errors.Is(err, ErrNoMatch) {
+		t.Fatalf("--session took a released environment-only group: %v", err)
+	}
+}

@@ -124,6 +124,12 @@ hobb health             # disk, memory, pressure and failed services
 hobb help               # everything else
 ```
 
+[![hobb top lists four agents; the tests use 2 cores, the photo build waits for room, then starts when the tests end](docs/top.gif)](docs/top.mp4)
+
+*`hobb top` with four real OpenCode agents in small example projects, 58 seconds in
+real time. The photo build waits until the tests end. The heavy jobs are stand-ins
+that only use CPU and memory. Click for the full-size video.*
+
 `kill`, `limit` and `archive` show their plan first and act with `--yes`.
 
 Agents get the same through MCP, plus a way to ask each other before stopping a

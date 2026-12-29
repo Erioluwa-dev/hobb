@@ -27,6 +27,7 @@ type fakeBudget struct {
 	// asks is what Outside answers; awaited is what Await was given.
 	asks    string
 	awaited []string
+	failed  int
 }
 
 func (f *fakeBudget) Caller(func(string) string) (string, string) { return "session-1", "vibe" }
@@ -42,6 +43,7 @@ func (f *fakeBudget) Await(_ int32, asked string, _ time.Duration, _ func(scope.
 	f.awaited = append(f.awaited, asked)
 	return f.job, f.err
 }
+func (f *fakeBudget) Failed(scope.Job) { f.failed++ }
 func (f *fakeBudget) Budget(time.Duration) (scope.Budget, error) {
 	return scope.Budget{Memory: 5 << 29, Total: 8 << 30, Cores: 2, CPUs: 4, Unreserved: 1 << 30,
 		Holding: []scope.Use{{Agent: "claude", Session: "session-9", Label: "blender", Memory: 3 << 30, Used: 1 << 30, CPUs: 2, Since: time.Now()}},
@@ -92,6 +94,25 @@ func TestRunRunsOnceOrNotAtAll(t *testing.T) {
 				t.Errorf("exit %d, ran %q, said %q", code, ran, errs)
 			}
 		})
+	}
+}
+
+// Only a job of our own that did not end well gives its promise back early.
+func TestRunSaysWhenItsJobFailed(t *testing.T) {
+	for _, c := range []struct {
+		f      fakeBudget
+		sh     string
+		failed int
+	}{
+		{fakeBudget{}, "exit 0", 0},
+		{fakeBudget{}, "exit 1", 1},
+		{fakeBudget{}, "kill -9 $$", 1},
+		{fakeBudget{job: scope.Job{Nested: true}}, "exit 1", 0},
+		{fakeBudget{err: scope.ErrLeft}, "exit 1", 0},
+	} {
+		if runs(t, &c.f, "--", "sh", "-c", c.sh); c.f.failed != c.failed {
+			t.Errorf("%q, %+v: said %d times, want %d", c.sh, c.f.job, c.f.failed, c.failed)
+		}
 	}
 }
 

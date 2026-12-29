@@ -30,6 +30,8 @@ type Grant struct {
 	For   time.Duration `json:"for,omitempty"`
 	// Enter marks the short place enter holds for a command it has moved.
 	Enter bool `json:"enter,omitempty"`
+	// Failed says the command is over: what it left running holds only what it uses.
+	Failed bool `json:"failed,omitempty"`
 }
 
 // Waiter is a grant not yet given. At is when it asked.

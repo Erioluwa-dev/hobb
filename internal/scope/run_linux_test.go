@@ -545,3 +545,56 @@ func TestCaller(t *testing.T) {
 		}
 	}
 }
+
+// A failed build may leave helpers behind. They keep what they use, not the
+// room and the cores the build was promised.
+func TestWhatAFailedJobLeavesHoldsOnlyWhatItUses(t *testing.T) {
+	b, e := newRunBox(t)
+	j, err := e.Start(job1, want("session-a", 3*gib, 4), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.fills(e, j, gib, 1)
+	b.slice(e, map[string]string{"memory.current": fmt.Sprint(gib)})
+	b.available = 4 * gib
+	b.dead[job1] = true
+	_, err = e.Start(job2, want("session-b", 2*gib, 2), nil)
+	refused(t, err, "no room")
+	e.Failed(j)
+	if n := e.Outstanding(); n != 0 {
+		t.Errorf("outstanding %d, want 0", n)
+	}
+	if got, err := e.Budget(0); err != nil || len(got.Holding) != 1 || got.Cores != 4 {
+		t.Errorf("%+v %v, want the leftovers shown and all cores free", got, err)
+	}
+	if _, err := e.Start(job2, want("session-b", 2*gib, 2), nil); err != nil {
+		t.Errorf("beside the leftovers: %v", err)
+	}
+}
+
+// Running a small command smaller does not help when the room is kept for
+// another job, so the refusal has to say so.
+func TestARefusalNamesTheJobItKeepsRoomFor(t *testing.T) {
+	b, e := newRunBox(t)
+	b.available = 4 * gib
+	big := want("session-a", 4*gib, 1)
+	big.Label, big.Wait = "build-apk.sh", 15*time.Minute
+	b.slice(e, map[string]string{"memory.current": fmt.Sprint(gib)})
+	start, looked := b.now, false
+	var early, late error
+	b.onSleep = func() {
+		switch at := b.now.Sub(start); {
+		case at == time.Minute:
+			b.cgroups[shell] = own
+			early = e.Enter(shell, id, 0)
+		case at >= 12*time.Minute && !looked:
+			looked, b.cgroups[shell] = true, own
+			late = e.Enter(shell, id, 0)
+		}
+	}
+	_, _ = e.Start(job1, big, nil)
+	if early != nil {
+		t.Errorf("before its turn was closed: %v", early)
+	}
+	refused(t, late, "4096 MiB of it for build-apk.sh, which is next in line")
+}

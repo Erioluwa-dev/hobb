@@ -55,6 +55,9 @@ func (Entrance) Serve(context.Context, func(string)) error { return errOther }
 // Budget needs the slice.
 func (Entrance) Budget(time.Duration) (Budget, error) { return Budget{}, errOther }
 
+// Failed has no promise to end.
+func (Entrance) Failed(Job) {}
+
 // Outstanding is nothing here.
 func (Entrance) Outstanding() uint64 { return 0 }
 

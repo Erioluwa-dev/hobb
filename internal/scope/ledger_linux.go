@@ -2,8 +2,10 @@ package scope
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -157,7 +159,9 @@ func (e Entrance) used(g Grant) uint64 {
 func (e Entrance) outstanding(l ledger) uint64 {
 	var n uint64
 	for _, g := range l.Grants {
-		n += g.Memory - min(e.used(g), g.Memory)
+		if !g.Failed {
+			n += g.Memory - min(e.used(g), g.Memory)
+		}
 	}
 	return n
 }
@@ -180,16 +184,20 @@ func (e Entrance) reserve(pid int32, pl place, scope, session string) (short str
 	lerr := e.locked(func(l *ledger) (bool, error) {
 		looked = true
 		l.Grants = slices.DeleteFunc(l.Grants, func(g Grant) bool { return g.Enter && g.Pid == pid })
-		now, others := e.Now(), e.outstanding(*l)
+		now, others, first := e.Now(), e.outstanding(*l), ""
 		// Nor may this pass a job that everyone else has to wait for.
 		if r, rerr := e.room(*l, pl); rerr == nil {
 			for _, w := range l.Waiting {
 				if w.closed(now) && !w.silent(now) && r.possible(w) {
 					others += w.Memory
+					first += fmt.Sprintf(", %d MiB of it for %s, which is next in line", w.Memory>>20, cmp.Or(w.Label, "a job"))
 				}
 			}
 		}
 		if short, err = e.lacking(pl.dir, pl.max, others); err != nil || short != "" {
+			if short != "" {
+				short += first
+			}
 			return false, nil
 		}
 		for i := range l.Waiting {
@@ -223,7 +231,9 @@ func (e Entrance) room(l ledger, pl place) (room, error) {
 		return room{}, err
 	}
 	for _, g := range l.Grants {
-		cpus += g.CPUs
+		if !g.Failed {
+			cpus += g.CPUs
+		}
 	}
 	return room{
 		Memory:  min(less(available, keep+promised), less(pl.max, use+promised)),

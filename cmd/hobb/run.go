@@ -38,6 +38,7 @@ type budgeter interface {
 	Start(pid int32, r scope.Request, waiting func(scope.Budget)) (scope.Job, error)
 	Outside(r scope.Request) (string, bool)
 	Await(pid int32, asked string, wait time.Duration, waiting func(scope.Budget)) (scope.Job, error)
+	Failed(j scope.Job)
 	Budget(look time.Duration) (scope.Budget, error)
 }
 
@@ -213,6 +214,9 @@ func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool) int {
 	err := cmd.Wait()
 	close(done)
 	if measured {
+		if cmd.ProcessState == nil || !cmd.ProcessState.Success() {
+			r.Failed(job)
+		}
 		var worked time.Duration
 		if st := cmd.ProcessState; st != nil {
 			worked = st.UserTime() + st.SystemTime()

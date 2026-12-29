@@ -267,6 +267,21 @@ func (e Entrance) forget(old Grant) {
 	})
 }
 
+// Failed says that j's command failed or was stopped. What it left running keeps
+// the memory it uses, but no longer the rest of the promise or the cores. After
+// a command that ended well the promise stays: it may have left work behind on
+// purpose.
+func (e Entrance) Failed(j Job) {
+	_ = e.locked(func(l *ledger) (bool, error) {
+		at := slices.IndexFunc(l.Grants, func(g Grant) bool { return g.ID == j.ID && g.by(j.Grant) })
+		if at < 0 {
+			return false, nil
+		}
+		l.Grants[at].Failed = true
+		return true, nil
+	})
+}
+
 // Budget is what may be used now. It measures the CPU for look; 0 goes by what
 // was granted alone.
 func (e Entrance) Budget(look time.Duration) (Budget, error) {

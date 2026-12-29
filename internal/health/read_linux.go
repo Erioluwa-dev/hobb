@@ -3,7 +3,9 @@ package health
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -22,7 +24,7 @@ type bufReader struct {
 func (r *bufReader) read(path string) ([]byte, error) {
 	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, err
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
 	}
 	defer unix.Close(fd)
 	b := r.buf[:0]
@@ -45,7 +47,7 @@ func (r *bufReader) read(path string) ([]byte, error) {
 		}
 		if err != nil {
 			r.buf = b[:0]
-			return nil, err
+			return nil, &fs.PathError{Op: "read", Path: path, Err: err}
 		}
 		if n == 0 {
 			r.buf = b[:0]
@@ -216,6 +218,10 @@ func memory(out *Result, warn func(string), br *bufReader) {
 	out.Readings = append(out.Readings, reading("memory", pct, memRule, fmt.Sprintf("memory is %.0f%% used, %.1f GB available", pct, avail/(1<<20))))
 }
 
+// NoPressure is the warning for a kernel built or started without it. Nothing
+// is wrong then, and nothing can be done about it while it runs.
+const NoPressure = "this kernel does not report how long work waits (/proc/pressure is missing)"
+
 func pressure(out *Result, warn func(string), br *bufReader) {
 	for _, s := range []struct {
 		name, line, window string
@@ -228,7 +234,11 @@ func pressure(out *Result, warn func(string), br *bufReader) {
 	} {
 		b, err := br.read("/proc/pressure/" + s.name)
 		if err != nil {
-			warn(err.Error())
+			if errors.Is(err, fs.ErrNotExist) {
+				warn(NoPressure)
+			} else {
+				warn(err.Error())
+			}
 			out.Sources["pressure:"+s.name] = false
 			continue
 		}

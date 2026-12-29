@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -718,6 +719,9 @@ func TestFreshErrorFallsBackToSnapshot(t *testing.T) {
 }
 
 func TestSessionStartCompactsLargeFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not trim the log")
+	}
 	h := newHarness(t)
 	h.now = time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
 	start, err := json.Marshal(session.Event{Kind: session.Start, Time: h.now.Add(-40 * 24 * time.Hour), Session: "old"})

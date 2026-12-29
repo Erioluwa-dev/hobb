@@ -2,7 +2,9 @@ package health
 
 import (
 	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -164,5 +166,14 @@ func TestOneFullDiskIsOneAlertHoweverOftenMounted(t *testing.T) {
 	mounts = strings.TrimPrefix(mounts, "/dev/sda1 / ext4 rw 0 0\n")
 	if got := keys(tr.UpdateResult(t0.Add(2*time.Minute), read())); got != "warning disk:/var/lib/docker, ok disk:/" {
 		t.Fatalf("after unmounting: %s", got)
+	}
+}
+
+// A sensor's error is shown to people, so it must say which file it is about.
+func TestReadErrorNamesTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gone")
+	_, err := (&bufReader{}).read(path)
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), path) {
+		t.Fatalf("got %v", err)
 	}
 }

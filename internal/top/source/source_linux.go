@@ -97,7 +97,11 @@ func (s *Source) Look() (top.Look, error) {
 		l.MemTotal = totalMem
 		l.MemUsed = totalMem - min(totalMem, available)
 	}
-	h := health.ReadCached(&s.tracker, problem, s.units)
+	h := health.ReadCached(&s.tracker, func(v string) {
+		if v != health.NoPressure { // a fact about the machine, not an alert
+			problem(v)
+		}
+	}, s.units)
 	for _, d := range h.Disks {
 		if d.Size > 0 {
 			l.Disk = max(l.Disk, int((d.Size-d.Free)*100/d.Size))

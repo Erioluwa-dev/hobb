@@ -63,6 +63,7 @@ func newRig(t *testing.T, dry bool) *rig {
 		}
 		return nil, r.undoErr
 	}
+	r.d.again = func() (activity.Report, error) { return r.seen.report, nil }
 	r.a.duties = []duty{r.d}
 	r.seen = busy()
 	return r
@@ -378,5 +379,37 @@ func TestWatchDryRunNeedsAct(t *testing.T) {
 		if code := run(args, &out, &errs); code != 2 {
 			t.Errorf("%v: %d %s", args, code, errs.String())
 		}
+	}
+}
+
+// The watch loop reuses what it read before, so a job is slowed only when a
+// fresh look finds the same job in the same session.
+func TestActLimitsOnlyWhatAFreshLookConfirms(t *testing.T) {
+	for name, change := range map[string]func(*activity.Report){
+		"another session":     func(r *activity.Report) { r.Sessions[0].ID = "s2" },
+		"another process":     func(r *activity.Report) { r.Uses[1].StartTicks = 999 },
+		"job gone":            func(r *activity.Report) { r.Sessions[0].Jobs = nil },
+		"no longer proven":    func(r *activity.Report) { r.Sessions[0].Jobs[0].Proven = false },
+		"became an agent":     func(r *activity.Report) { r.Sessions = append(r.Sessions, activity.Session{ID: "s3", Pid: 20}) },
+		"holds another agent": func(r *activity.Report) { r.Sessions = append(r.Sessions, activity.Session{ID: "s3", Pid: 21}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, false)
+			r.d.again = func() (activity.Report, error) {
+				rep := busy().report
+				change(&rep)
+				return rep, nil
+			}
+			r.run(10 * time.Minute)
+			if len(r.applied) != 0 || len(r.notes) != 0 {
+				t.Fatalf("slowed %v, told %v", r.applied, r.notes)
+			}
+		})
+	}
+	r := newRig(t, false)
+	r.d.again = func() (activity.Report, error) { return activity.Report{}, errors.New("no look") }
+	r.run(10 * time.Minute)
+	if len(r.applied) != 0 {
+		t.Fatalf("slowed %v without a look", r.applied)
 	}
 }

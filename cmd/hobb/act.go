@@ -34,7 +34,6 @@ type action = actionlog.Action
 // sight is what one round of watch saw.
 type sight struct {
 	report activity.Report
-	since  uint64 // activity.Ticks from before the report
 	advice govern.Advice
 	// readings are the machine's health, read whether or not ok.
 	readings []health.Reading
@@ -109,6 +108,9 @@ func (a *actor) tellOnce(session, key, text string) {
 // cpuDuty makes the job that keeps the CPU short yield, and takes that off
 // again. internal/act decides when.
 type cpuDuty struct {
+	// again looks at everything anew: the watch loop's own look may hold
+	// details from up to a minute ago.
+	again   func() (activity.Report, error)
 	machine *act.Machine
 	state   string // file that keeps what must outlive a restart
 	saved   []byte
@@ -130,7 +132,8 @@ func newCPUDuty(state string) *cpuDuty {
 	}
 	saved, _ := json.Marshal(s) // cannot fail for a State
 	return &cpuDuty{machine: act.New(s), state: state, saved: saved,
-		list: govern.ListAuto, apply: govern.ApplyAuto, undo: govern.UndoAuto,
+		again: func() (activity.Report, error) { return activity.Take(0, 3*time.Hour, func(string) {}) },
+		list:  govern.ListAuto, apply: govern.ApplyAuto, undo: govern.UndoAuto,
 		own:     func([]activity.Member) bool { return false },
 		pretend: map[string]govern.Record{}, lifted: map[string]bool{}}
 }
@@ -186,7 +189,7 @@ func (d *cpuDuty) round(a *actor, s sight) {
 		d.lift(a, u, held[u.Job])
 	}
 	for _, j := range decision.Limit {
-		d.limit(a, j, targets[j], s.since)
+		d.limit(a, j, targets[j])
 	}
 	d.save(a)
 }
@@ -220,7 +223,31 @@ func (d *cpuDuty) culprits(s sight, starts map[int32]uint64, members map[int32][
 	return out
 }
 
-func (d *cpuDuty) limit(a *actor, j act.Job, t target, since uint64) {
+// confirmed finds j in a fresh report, unless it now is or holds an agent.
+func confirmed(rep activity.Report, j act.Job) (target, bool) {
+	same := false
+	for _, u := range rep.Uses {
+		if u.Pid == j.Pid && u.StartTicks == j.Start {
+			same = true
+		}
+		if u.Pid != j.Pid && u.Job != j.Pid {
+			continue
+		}
+		if slices.ContainsFunc(rep.Sessions, func(se activity.Session) bool { return se.Pid == u.Pid }) {
+			return target{}, false
+		}
+	}
+	for _, se := range rep.Sessions {
+		for _, job := range se.Jobs {
+			if same && se.ID == j.Session && job.Pid == j.Pid && job.Proven {
+				return target{se, job}, true
+			}
+		}
+	}
+	return target{}, false
+}
+
+func (d *cpuDuty) limit(a *actor, j act.Job, t target) {
 	name := fmt.Sprintf("job %d (%s)", j.Pid, label.From(t.job.Command))
 	if a.dry {
 		d.pretend[fmt.Sprintf("job-%d", j.Pid)] = govern.Record{ID: fmt.Sprintf("job-%d", j.Pid), State: govern.RecordApplied,
@@ -228,6 +255,16 @@ func (d *cpuDuty) limit(a *actor, j act.Job, t target, since uint64) {
 		d.machine.Limited(j, a.now())
 		a.record("limit", j.Session, "would limit "+name+": it has kept the CPU short for 5 minutes")
 		return
+	}
+	since := activity.Ticks()
+	rep, err := d.again()
+	if err != nil {
+		a.fail("could not limit "+name, err)
+		return
+	}
+	t, ok := confirmed(rep, j)
+	if !ok {
+		return // the next looks decide anew
 	}
 	switch _, err := d.apply(t.session, t.job, since); {
 	case errors.Is(err, govern.ErrNotAutomatic):

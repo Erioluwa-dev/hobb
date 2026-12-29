@@ -119,7 +119,7 @@ func watchCmd(args []string, stdout, stderr io.Writer) int {
 	for {
 		result := health.ReadCached(&t, warn, units)
 		// One look at the processes serves advice, changes, acts and history.
-		seen := sight{since: activity.Ticks()}
+		seen := sight{}
 		r, err := sampler.Take(govern.Look, 3*time.Hour, warn)
 		if err != nil {
 			warn(err.Error())

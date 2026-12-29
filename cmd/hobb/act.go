@@ -259,12 +259,14 @@ func (d *cpuDuty) limit(a *actor, j act.Job, t target) {
 	since := activity.Ticks()
 	rep, err := d.again()
 	if err != nil {
+		d.machine.Refused(j)
 		a.fail("could not limit "+name, err)
 		return
 	}
 	t, ok := confirmed(rep, j)
 	if !ok {
-		return // the next looks decide anew
+		d.machine.Refused(j) // so that it does not hold up another job
+		return
 	}
 	switch _, err := d.apply(t.session, t.job, since); {
 	case errors.Is(err, govern.ErrNotAutomatic):

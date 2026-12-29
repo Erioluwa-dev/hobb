@@ -413,3 +413,25 @@ func TestActLimitsOnlyWhatAFreshLookConfirms(t *testing.T) {
 		t.Fatalf("slowed %v without a look", r.applied)
 	}
 }
+
+// A job that a fresh look does not confirm must not hold up the next one.
+func TestActUnconfirmedJobDoesNotHoldUpAnother(t *testing.T) {
+	r := newRig(t, false)
+	both := func() sight {
+		s := busy()
+		s.report.Sessions = append(s.report.Sessions, activity.Session{ID: "s2", Pid: 30, Jobs: []activity.Job{{Pid: 40, Command: "make", Proven: true}}})
+		s.report.Uses = append(s.report.Uses, activity.Use{Member: activity.Member{Pid: 30, StartTicks: 300}}, activity.Use{Member: activity.Member{Pid: 40, StartTicks: 400}, Job: 40})
+		s.advice.Items = append(s.advice.Items, govern.Item{Resource: "cpu", Session: "s2", Pid: 40, Command: "hobb limit 40 --weight 20"})
+		return s
+	}
+	r.seen = both()
+	r.d.again = func() (activity.Report, error) {
+		rep := both().report
+		rep.Sessions[0].Jobs = nil // pid 20 is gone
+		return rep, nil
+	}
+	r.run(7 * time.Minute)
+	if len(r.applied) != 1 || r.applied[0] != "s2" {
+		t.Fatalf("applied = %v, want s2 only", r.applied)
+	}
+}

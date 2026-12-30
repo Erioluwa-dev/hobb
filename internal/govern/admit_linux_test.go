@@ -501,6 +501,28 @@ func benchAdmit(b *testing.B, asking, starts int) {
 	}
 }
 
+func TestOneBootReadForLiveLeases(t *testing.T) {
+	m := free
+	m.CPUs = 4
+	w := newWorld(t, m)
+	w.procs[12] = 3
+	first := w.ask(t, 10, "a")
+	w.ask(t, 12, "b")
+	reads := 0
+	w.boot = func() string { reads++; return w.bootN }
+	w.want(t, "wait", "starting")
+	if reads != 1 {
+		t.Fatalf("admit read boot %d times with live leases, want 1", reads)
+	}
+	reads = 0
+	if r, err := w.release(first.Lease); err != nil || !r.Released {
+		t.Fatalf("release: %+v %v", r, err)
+	}
+	if reads != 1 {
+		t.Fatalf("release read boot %d times with live leases, want 1", reads)
+	}
+}
+
 func TestSeveralStartsAtOnceOnMoreCPUs(t *testing.T) {
 	m := free
 	m.CPUs = 4

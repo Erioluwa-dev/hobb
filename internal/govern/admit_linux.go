@@ -169,7 +169,7 @@ func (a admitter) admit(pid int32, id string) (Admission, error) {
 	asked := false
 	err = a.withState(func(s *state) bool {
 		asked = true
-		now, boot := a.now(), a.boot()
+		now, boot, up := a.now(), a.boot(), a.up()
 		s.prune(now)
 		// Another process or boot with the same id is another asker.
 		key := hashed(fmt.Sprintf("%q %d %d %q", id, pid, born, boot))
@@ -177,14 +177,14 @@ func (a admitter) admit(pid int32, id string) (Admission, error) {
 		if w, ok := s.Asking[key]; ok {
 			first = w.First
 		}
-		s.Leases = slices.DeleteFunc(s.Leases, func(l lease) bool { return !a.holds(l) })
+		s.Leases = slices.DeleteFunc(s.Leases, func(l lease) bool { return !a.holds(l, up, boot) })
 		held := len(s.Leases)
 		// The memory of those still starting is not taken yet, but it will be.
 		if !room.OK || held >= starting(m.CPUs) || m.unpromised() < uint64(held+1)*roomMemory {
 			s.waiting(key, first, now.UnixNano())
 			return true
 		}
-		l := lease{Token: rand.Text(), ID: hashed(id), Pid: pid, Start: born, Boot: boot, Up: a.up()}
+		l := lease{Token: rand.Text(), ID: hashed(id), Pid: pid, Start: born, Boot: boot, Up: up}
 		s.Leases = append(s.Leases, l)
 		out = start(l.Token)
 		delete(s.Asking, key)
@@ -204,8 +204,9 @@ func (a admitter) admit(pid int32, id string) (Admission, error) {
 func (a admitter) release(token string) (Release, error) {
 	out := Release{V: admitVersion}
 	err := a.withState(func(s *state) bool {
+		up, boot := a.up(), a.boot()
 		s.Leases = slices.DeleteFunc(s.Leases, func(l lease) bool {
-			ours := l.Token == token && a.holds(l)
+			ours := l.Token == token && a.holds(l, up, boot)
 			out.Released = out.Released || ours
 			return ours
 		})
@@ -214,10 +215,10 @@ func (a admitter) release(token string) (Release, error) {
 	return out, err
 }
 
-func (a admitter) holds(l lease) bool {
-	age := a.up() - l.Up
+func (a admitter) holds(l lease, up time.Duration, boot string) bool {
+	age := up - l.Up
 	born, ok := a.born(l.Pid)
-	return age >= 0 && age < leaseTTL && ok && born == l.Start && l.Boot == a.boot()
+	return age >= 0 && age < leaseTTL && ok && born == l.Start && l.Boot == boot
 }
 
 // Starts lists the starts after since, for history. It takes no lock and changes

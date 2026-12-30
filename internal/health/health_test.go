@@ -372,3 +372,42 @@ func (t *Tracker) UpdateSources(now time.Time, readings []Reading, successful []
 	}
 	return t.UpdateResult(now, Result{Readings: readings, Sources: sources, Complete: complete})
 }
+
+func TestBriefCalmDipDoesNotResetPendingBottleneckHold(t *testing.T) {
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.Update(t0, []Reading{Bottleneck(true, "job a", "a")})
+	if a := tr.Update(t0.Add(4*time.Minute), []Reading{Bottleneck(false, "calm")}); len(a) != 0 {
+		t.Fatalf("calm dip alerted: %+v", a)
+	}
+	if a := tr.Update(t0.Add(4*time.Minute+15*time.Second), []Reading{Bottleneck(true, "job a", "a")}); len(a) != 0 {
+		t.Fatalf("resumed too early: %+v", a)
+	}
+	if a := tr.Update(t0.Add(5*time.Minute), []Reading{Bottleneck(true, "job a", "a")}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("dip delayed the alert: %+v", a)
+	}
+}
+
+func TestFlappingBottleneckStaysQuiet(t *testing.T) {
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	for i := 0; i <= 20; i++ {
+		at := t0.Add(time.Duration(i) * time.Minute)
+		bad := i%2 == 0
+		if a := tr.Update(at, []Reading{Bottleneck(bad, "job a", "a")}); len(a) != 0 {
+			t.Fatalf("flapping alerted at %s: %+v", at.Sub(t0), a)
+		}
+	}
+}
+
+func TestLongReaderOutageRestartsPendingBottleneckHold(t *testing.T) {
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.UpdateResult(t0, Result{Readings: []Reading{Bottleneck(true, "job a", "a")}, Sources: map[string]bool{"bottleneck": true}})
+	if a := tr.UpdateResult(t0.Add(time.Hour), Result{Sources: map[string]bool{"bottleneck": true}, Readings: []Reading{Bottleneck(true, "job a", "a")}}); len(a) != 0 {
+		t.Fatalf("alerted from an old sample: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(time.Hour+5*time.Minute), Result{Sources: map[string]bool{"bottleneck": true}, Readings: []Reading{Bottleneck(true, "job a", "a")}}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("hold did not restart: %+v", a)
+	}
+}

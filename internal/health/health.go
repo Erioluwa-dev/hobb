@@ -131,6 +131,8 @@ type entry struct {
 	WarnAt    time.Time `json:"warn_at,omitempty"`
 	CritAt    time.Time `json:"crit_at,omitempty"`
 	LowerAt   time.Time `json:"lower_at,omitempty"`
+	CalmAt    time.Time `json:"calm_at,omitempty"`
+	LastRead  time.Time `json:"last_read,omitempty"`
 	Identity  string    `json:"identity,omitempty"`
 	Candidate string    `json:"candidate_identity,omitempty"`
 	TimersSet bool      `json:"timers_set,omitempty"`
@@ -167,6 +169,7 @@ func (t *Tracker) UpdateResult(now time.Time, result Result) []Alert {
 			t.Entries[r.Key] = e
 		}
 		migrateEntry(e, now)
+		restartLongPending(e, r, now)
 		newIdentity := trackIdentity(e, r)
 		trackThresholds(e, r, now)
 		level, lowerHeld := stableLevel(e, r, now)
@@ -185,7 +188,7 @@ func (t *Tracker) UpdateResult(now time.Time, result Result) []Alert {
 			out = append(out, Alert{Time: now, Type: "alert", Key: r.Key, Level: level, Text: r.Text, Repeat: true})
 			e.SentAt = now
 		}
-		if e.Sent == OK && e.Pending == OK {
+		if e.Sent == OK && e.Pending == OK && e.WarnAt.IsZero() && e.CritAt.IsZero() {
 			delete(t.Entries, r.Key)
 		}
 	}
@@ -227,6 +230,15 @@ func migrateEntry(e *entry, now time.Time) {
 	}
 }
 
+func restartLongPending(e *entry, r Reading, now time.Time) {
+	long := !e.LastRead.IsZero() && r.rule.Hold > 0 && now.Sub(e.LastRead) > r.rule.Hold
+	if long && e.Sent == OK {
+		e.WarnAt, e.CritAt, e.LowerAt, e.CalmAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
+		e.Pending, e.PendedAt = OK, time.Time{}
+	}
+	e.LastRead = now
+}
+
 func trackIdentity(e *entry, r Reading) bool {
 	if r.Identity == "" {
 		e.Candidate = ""
@@ -251,13 +263,30 @@ func trackIdentity(e *entry, r Reading) bool {
 	return true
 }
 
+// warnDip is how long a calm stretch must last to undo a pending warning.
+// A single short dip is ignored so it cannot silence a lasting problem.
+const warnDip = 30 * time.Second
+
 func trackThresholds(e *entry, r Reading, now time.Time) {
+	dip := min(r.rule.Hold, warnDip)
 	if r.Value >= r.rule.Warn {
+		if !e.CalmAt.IsZero() && now.Sub(e.CalmAt) >= dip {
+			e.WarnAt = time.Time{}
+		}
+		e.CalmAt = time.Time{}
 		if e.WarnAt.IsZero() {
 			e.WarnAt = now
 		}
+	} else if !e.WarnAt.IsZero() {
+		if e.CalmAt.IsZero() {
+			e.CalmAt = now
+		}
+		if now.Sub(e.CalmAt) >= dip {
+			e.WarnAt = time.Time{}
+			e.CalmAt = time.Time{}
+		}
 	} else {
-		e.WarnAt = time.Time{}
+		e.CalmAt = time.Time{}
 	}
 	if r.Value >= r.rule.Crit {
 		if e.CritAt.IsZero() {

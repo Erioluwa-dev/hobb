@@ -4,7 +4,7 @@ Record the evidence, the decision and the test that could change it. Add new ent
 
 ## 2026-12-30 | Phase 1 strict limits and replay results
 
-**Recorded.** Base commit `af398bf`. This entry documents the optional
+This entry documents the optional
 `hobb run --require-limits` mode and updates the synthetic decision results.
 
 ### What changed
@@ -24,14 +24,34 @@ Record the evidence, the decision and the test that could change it. Add new ent
   synthetic situations matched, including 13 of 13 alert cases, with 0 false
   alarms, 0 misses and 0 known misses. This is a synthetic decision suite. It does
   not measure real reliability, failure rates, host behavior or cleanup safety.
-* December 30 Daytona observation: systemd accepted the limit settings while the
-  cgroup controllers were disabled. The test is still ongoing, so no result is
-  claimed.
+### Daytona pilot on December 30
 
-### Next entry
+A Debian 13 sandbox had two cores, four logical CPUs and 4 GiB of RAM.
+We started a real systemd manager in its own PID and cgroup namespaces.
+The manager accepted settings even when Linux had no controller files for
+the job. We enabled CPU and memory control before testing.
 
-Repeat the limit setup failure check on the Daytona host and record the commit,
-OS, observed systemd and cgroup state, expected result and decision.
+* A 30-minute pilot on `6b98c74` started 732 jobs across four simulated agents.
+  Each child checked a 256 MiB cap and CPU weight 100, touched 32 MiB and
+  wrote an exclusive marker. We killed 37 launchers after their markers appeared.
+  After each batch the budget showed no holders or waiters. An unrelated
+  process stayed alive. The pilot did not run models or real builds.
+* The pilot checked limits inside each child. In `c0d96c1` Hobb checked
+  before launch. With no manager, and again with the controller files hidden
+  from Hobb, strict mode exited 69 without writing the marker. With the
+  controllers visible, a 160 MiB allocation under a 96 MiB cap ended with
+  exit 137. Hobb reported the job's own cap and the reservation cleared.
+* The [repeatable test](../bench/phase1_soak.py) adds a heartbeat and interrupts
+  launchers with SIGINT. Its separate trial on `c0d96c1` passed 32 starts in
+  15 seconds. On an isolated Linux host with systemd and four free logical
+  CPUs, run it outside an existing Hobb job so it can create its own scopes.
+
+```sh
+python3 bench/phase1_soak.py --hobb /path/to/hobb --seconds 1800
+```
+
+Record the 24-hour result separately. These trials test reservation recovery,
+not the accuracy of automatic cleanup or the speed of a project build.
 
 ## 2026-12-30 | Can an agent tell whether its job is protected?
 

@@ -69,8 +69,8 @@ If hobb cannot set the limits (no systemd, or a job in a service that is not its
 it says so and runs the command as it is. With `--require-limits`, it refuses with
 exit 69 instead. Limit verification reads `memory.max` and `cpu.weight` from the
 job's cgroup and rejects missing or different values. It does not verify a hard
-CPU quota. A December 30 Daytona host accepted systemd settings while the controllers
-were disabled; host verification is still under test.
+CPU quota. In the [Daytona pilot](logbook.md#daytona-pilot-on-december-30),
+systemd accepted the settings even when Linux had no controller files for the job.
 
 ## Watching it live
 

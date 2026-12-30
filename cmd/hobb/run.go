@@ -79,7 +79,7 @@ func (r runner) run(args []string) int {
 		fmt.Fprintf(r.stderr, "hobb run: "+format+"\n", a...)
 		return 2
 	}
-	req := scope.Request{CPUs: *cpus, For: *expect, Wait: *wait}
+	req := scope.Request{CPUs: *cpus, For: *expect, Wait: *wait, Strict: *require}
 	if *mem != "" {
 		n, err := parseSize(*mem)
 		if err != nil {

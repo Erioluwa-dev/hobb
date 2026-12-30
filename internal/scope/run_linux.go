@@ -69,8 +69,10 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 	if l, err := e.peek(); err == nil {
 		for _, g := range l.Grants {
 			if !g.Enter && e.ownScope(g.Scope, g.ID, g.Session) && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
-				if err := nestedLimits(g, r); err != nil {
-					return Job{}, err
+				if r.Strict {
+					if err := nestedLimits(g, r); err != nil {
+						return Job{}, err
+					}
 				}
 				j := e.job(g)
 				j.Nested = true

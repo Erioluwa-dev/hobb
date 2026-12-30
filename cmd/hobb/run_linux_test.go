@@ -497,3 +497,40 @@ func TestRunWithoutRequireLimitsKeepsRunningWhenKernelLimitsAreAbsent(t *testing
 		t.Errorf("exit %d, out %q, said %q", code, out, errs)
 	}
 }
+
+// A nested run only rejects other limits when strict; by default it keeps its
+// outer budget for the command's environment.
+func TestRunNestedLimitsFollowRequireLimits(t *testing.T) {
+	for name, c := range map[string]struct {
+		strict    bool
+		code      int
+		out, errs string
+	}{
+		"default keeps outer budget": {false, 4, "2 3221225472\n", ""},
+		"strict rejects":             {true, exitNoLimits, "", "require-limits"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOBB_CPUS", "")
+			t.Setenv("HOBB_MEMORY", "")
+			e := newRunEntrance(t, func(dir string, weight, max uint64) error {
+				return writeKernelLimits(t, dir, weight, max)
+			})
+			pid := int32(os.Getpid())
+			_, err := e.Start(pid, scope.Request{Session: "session-a", Agent: "claude", Label: "make",
+				Memory: 3 << 30, CPUs: 2, Wait: time.Second}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--session", "session-a", "--mem", "2G", "--cpus", "1"}
+			if c.strict {
+				args = append(args, "--require-limits")
+			}
+			args = append(args, "--", "sh", "-c", `echo "$HOBB_CPUS $HOBB_MEMORY"; exit 4`)
+			code, out, errs := runWithEntrance(t, &e, args...)
+			if code != c.code || out != c.out || (c.errs == "" && errs != "") ||
+				(c.errs != "" && !strings.Contains(errs, c.errs)) {
+				t.Errorf("exit %d, out %q, said %q", code, out, errs)
+			}
+		})
+	}
+}

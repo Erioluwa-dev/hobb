@@ -759,16 +759,18 @@ func TestANestedRunUsesTheScopesRealLimits(t *testing.T) {
 	}
 }
 
-// A nested run cannot get different limits from the scope it is already in.
+var nestedMismatches = map[string]struct{ outer, inner scope.Request }{
+	"less memory": {want("session-a", 3*gib, 2), want("session-a", 2*gib, 2)},
+	"other cpus":  {want("session-a", 3*gib, 2), want("session-a", 3*gib, 1)},
+	"other cap": {
+		func() scope.Request { r := want("session-a", 3*gib, 2); r.Max = 4 * gib; return r }(),
+		want("session-a", 3*gib, 2),
+	},
+}
+
+// A strict nested run cannot get different limits from the scope it is already in.
 func TestANestedRunWithOtherLimitsIsRejected(t *testing.T) {
-	for name, c := range map[string]struct{ outer, inner scope.Request }{
-		"less memory": {want("session-a", 3*gib, 2), want("session-a", 2*gib, 2)},
-		"other cpus":  {want("session-a", 3*gib, 2), want("session-a", 3*gib, 1)},
-		"other cap": {
-			func() scope.Request { r := want("session-a", 3*gib, 2); r.Max = 4 * gib; return r }(),
-			want("session-a", 3*gib, 2),
-		},
-	} {
+	for name, c := range nestedMismatches {
 		t.Run(name, func(t *testing.T) {
 			b, e := newRunBox(t)
 			if _, err := e.Start(job1, c.outer, nil); err != nil {
@@ -776,9 +778,32 @@ func TestANestedRunWithOtherLimitsIsRejected(t *testing.T) {
 			}
 			b.cgroups[job2] = b.cgroups[job1]
 			calls := len(b.calls)
-			in, err := e.Start(job2, c.inner, nil)
+			inner := c.inner
+			inner.Strict = true
+			in, err := e.Start(job2, inner, nil)
 			if err == nil || in.Nested || len(b.calls) != calls {
 				t.Errorf("err = %v, job %+v, %d new calls", err, in, len(b.calls)-calls)
+			}
+		})
+	}
+}
+
+// Without strict limits, a nested run keeps its outer scope and limits.
+func TestANestedRunWithoutStrictKeepsItsOuterLimits(t *testing.T) {
+	for name, c := range nestedMismatches {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			outer, err := e.Start(job1, c.outer, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.cgroups[job2] = b.cgroups[job1]
+			calls := len(b.calls)
+			in, err := e.Start(job2, c.inner, nil)
+			if err != nil || !in.Nested || in.ID != outer.ID || in.Scope != outer.Scope ||
+				in.Memory != outer.Memory || in.Cap != outer.Cap || in.CPUs != outer.CPUs ||
+				len(b.calls) != calls {
+				t.Errorf("err = %v, job %+v, outer %+v, %d new calls", err, in, outer, len(b.calls)-calls)
 			}
 		})
 	}

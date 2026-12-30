@@ -634,6 +634,7 @@ func TestALedgerThatCannotBeReadForgetsItsWaiter(t *testing.T) {
 		t.Fatal(err)
 	}
 	var held *os.File
+	var unlocked chan struct{}
 	b.onSleep = func() {
 		if held != nil {
 			return
@@ -646,9 +647,11 @@ func TestALedgerThatCannotBeReadForgetsItsWaiter(t *testing.T) {
 		if ferr := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); ferr != nil {
 			t.Fatal(ferr)
 		}
+		unlocked = make(chan struct{})
 		go func(f *os.File) {
 			time.Sleep(700 * time.Millisecond)
 			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			close(unlocked)
 		}(held)
 		b.now = b.now.Add(20 * time.Second)
 	}
@@ -656,7 +659,10 @@ func TestALedgerThatCannotBeReadForgetsItsWaiter(t *testing.T) {
 	r.Wait = 10 * time.Second
 	_, err = e.Start(job1, r, nil)
 	if held != nil {
-		defer held.Close()
+		defer func() {
+			<-unlocked
+			held.Close()
+		}()
 	}
 	refused(t, err, "locked")
 	got, berr := e.Budget(0)

@@ -33,7 +33,13 @@ hobb prints `NOT started` and exits with code 75. The agent can try later
 or split the tests into smaller batches.
 
 The 3 GB reservation also caps memory. If hobb cannot set limits, it warns
-and runs the command without them. [How the shared budget works](docs/details.md#one-budget-for-every-agent).
+and runs the command without them. Add `--require-limits` when a command
+must not run without limits: hobb then prints `NOT started` and exits 69
+if it cannot set or verify them, and it does not retry automatically.
+Verification reads the job's `memory.max` and CPU weight, not a hard CPU
+quota. Code 75 still means no room within `--wait`. A command that does
+start keeps its own exit code. Without the flag, the fallback is unchanged.
+[How the shared budget works](docs/details.md#one-budget-for-every-agent).
 
 ## What it does by itself
 
@@ -196,7 +202,9 @@ It is young. It runs on its author's server, where capping and archiving have
 worked in real sessions. Slowing a CPU hog without being asked has so far run only
 in tests and dry runs. Claude Code and Codex have used it for real work; the other
 agents named above have not. Every change is tested on Linux and Windows, with a real
-install on each. macOS has not been tried.
+install on each. macOS has not been tried. The replay check gets all 55
+made-up situations right, including 13 of 13 alert cases. These are synthetic
+decision tests, separate from real reliability.
 
 The [development logbook](docs/logbook.md) covers the safety checks we plan to test and how we will measure completed jobs per hour.
 

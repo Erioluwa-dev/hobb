@@ -45,6 +45,11 @@ down what the job needs, waits its turn, and starts it in a group of its own:
   three times, or for ten minutes. Then nobody passes it for ten minutes, and so on in
   turn, so that a long render ahead of it does not hold up everyone else.
 - No room within `--wait` (90 seconds): it says `NOT started` and exits 75.
+- With `--require-limits`, a limit setup failure says `NOT started` and exits
+  69. This is a setup failure, not a busy machine. hobb does not retry it
+  automatically. Without the flag, hobb warns and runs the command as before.
+- A command that starts returns its own exit code, which can be any child
+  code, not only 69 or 75.
 - Afterwards it says when the job needed much more or much less than was kept, or
   hardly worked at all: a command that only waits for others needs no `hobb run`.
 
@@ -61,7 +66,11 @@ The file is found through `HOME`, so a script that changes `HOME` for its job sh
 that after the `--`: `hobb run --mem 3G -- env HOME=/some/where <command>`.
 
 If hobb cannot set the limits (no systemd, or a job in a service that is not its agent's),
-it says so and runs the command as it is.
+it says so and runs the command as it is. With `--require-limits`, it refuses with
+exit 69 instead. Limit verification reads `memory.max` and `cpu.weight` from the
+job's cgroup and rejects missing or different values. It does not verify a hard
+CPU quota. A December 30 Daytona host accepted systemd settings while the controllers
+were disabled; host verification is still under test.
 
 ## Watching it live
 
@@ -269,13 +278,12 @@ a third are there to catch a tool that cries wolf, or one that never speaks.
 |---|---|
 | Whose job holds the machine up | 15 of 15 |
 | Is there room to start another agent | 11 of 11 |
-| When to alert, and when it is over | 11 of 13 |
+| When to alert, and when it is over | 13 of 13 |
 | Which sessions are unused | 16 of 16 |
 
-The two misses are known: one good reading in the middle of a long problem delays
-the alert, and after an hour without readings the first bad one alerts at once.
-We wrote the situations ourselves, with the code at hand, and fixed three faults
-they found, so this shows that it does what we mean, not how it does on yours.
+All 55 synthetic situations now match. These are made-up cases written with the
+code at hand, separate from real reliability. They show that the decision code
+does what we mean, not how it behaves on your machines.
 
 ## With the dami stack
 

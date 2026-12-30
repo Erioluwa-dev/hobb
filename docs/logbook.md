@@ -2,6 +2,37 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+## 2026-12-30 | Phase 1 strict limits and replay results
+
+**Recorded.** Base commit `af398bf`. This entry documents the optional
+`hobb run --require-limits` mode and updates the synthetic decision results.
+
+### What changed
+
+* `hobb run --require-limits` is optional. Without the flag, hobb warns and runs the
+  command without limits as before.
+* With the flag, a limit setup failure prints `NOT started` and exits 69. Exit 75
+  still means no room within `--wait` and the command did not start. hobb does not
+  retry automatically. If the command starts, its own exit code is returned,
+  including arbitrary child codes.
+* Limit verification reads `memory.max` and `cpu.weight` from the job's cgroup
+  and rejects missing or different values. It does not verify a hard CPU quota.
+
+### Observed results
+
+* `hobb run --mem 1G --cpus 1 -- go test -v ./internal/replay` passed: all 55
+  synthetic situations matched, including 13 of 13 alert cases, with 0 false
+  alarms, 0 misses and 0 known misses. This is a synthetic decision suite. It does
+  not measure real reliability, failure rates, host behavior or cleanup safety.
+* December 30 Daytona observation: systemd accepted the limit settings while the
+  cgroup controllers were disabled. The test is still ongoing, so no result is
+  claimed.
+
+### Next entry
+
+Repeat the limit setup failure check on the Daytona host and record the commit,
+OS, observed systemd and cgroup state, expected result and decision.
+
 ## 2026-12-30 | Can an agent tell whether its job is protected?
 
 **Decision proposed.** Give an agent a way to require resource limits before it starts a job. Then teach it how much to reserve. A good memory estimate cannot protect a shared machine if the operating system never applies the limit.
@@ -28,10 +59,10 @@ The reviewer saw the strongest fit on shared machines, especially small servers 
 
 ### What we can verify in the repo
 
-* [The shared budget](../README.md#when-two-agents-see-the-same-free-memory) distinguishes a busy machine from a machine that cannot apply limits. A busy machine can return exit code 75 without starting the job. A limit setup failure can start the job after a warning.
+* [The shared budget](../README.md#when-two-agents-see-the-same-free-memory) distinguishes a busy machine from a machine that cannot apply limits. A busy machine can return exit code 75 without starting the job. By default, a limit setup failure can start the job after a warning; the optional `--require-limits` mode in the entry above exits 69 instead.
 * [Agent setup](../README.md#other-agents) uses hooks for Claude Code. Other agents can skip the instructions. Even a strict option on `hobb run` would only cover commands that use it.
 * Hobb found 12 of 12 sessions and attributed 3 of 4 planted jobs. An unmatched job and a job assigned to the wrong agent carry different risks. Record them separately before allowing automatic cleanup.
-* The [decision tests](../internal/replay/replay_test.go) got 53 of 55 synthetic cases right. Both misses concern alerts. One good sample delays an alert during sustained pressure. After an hour without samples, one bad reading triggers an immediate alert. Neither case measures cleanup safety.
+* The [decision tests](../internal/replay/replay_test.go) got 55 of 55 synthetic cases right, including 13 of 13 alert cases. These are synthetic decision tests, separate from real reliability and not a measure of failure rates.
 * [Repeated MCP budget checks](details.md#repeated-agent-requests) took 16 ms at the median, down from 326 ms. The slowest 5% of advice requests still need investigation. The 95th percentile rose from 655 to 740 ms in a small sample. These tests measured requests, not completed builds.
 
 ### First experiments, in order

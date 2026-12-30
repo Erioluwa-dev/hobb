@@ -598,3 +598,69 @@ func TestARefusalNamesTheJobItKeepsRoomFor(t *testing.T) {
 	}
 	refused(t, late, "4096 MiB of it for build-apk.sh, which is next in line")
 }
+
+// A failed limit setup gives the promise back, whether it is the slice or the scope.
+func TestAnyLimitSetupFailureReleasesThePlace(t *testing.T) {
+	for name, set := range map[string]func(*box, *scope.Entrance){
+		"limit denied": func(b *box, e *scope.Entrance) {
+			b.fail["limit"] = errors.New("permission denied")
+			_ = os.Remove(filepath.Join(e.CgroupRoot, scope.Slice, "memory.max"))
+		},
+		"scope denied":     func(b *box, _ *scope.Entrance) { b.fail["start"] = errors.New("permission denied") },
+		"move never lands": func(b *box, _ *scope.Entrance) { b.stuck = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			set(b, &e)
+			_, err := e.Start(job1, want("session-a", gib, 1), nil)
+			var r *scope.Refusal
+			if err == nil || errors.As(err, &r) {
+				t.Fatalf("err = %v", err)
+			}
+			got, berr := e.Budget(0)
+			if berr != nil || e.Outstanding() != 0 || len(got.Holding) != 0 || len(got.Waiting) != 0 {
+				t.Errorf("still holds: %+v, budget %+v, err %v", e.Outstanding(), got, berr)
+			}
+		})
+	}
+}
+
+// A waiter whose ledger cannot be read at the end is not left in the queue.
+func TestALedgerThatCannotBeReadForgetsItsWaiter(t *testing.T) {
+	b, e := newRunBox(t)
+	b.available = 0 // the first look queues only
+	lock, err := home.File("budget.json.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held *os.File
+	b.onSleep = func() {
+		if held != nil {
+			return
+		}
+		var ferr error
+		held, ferr = os.OpenFile(lock, os.O_CREATE|os.O_RDWR, 0o600)
+		if ferr != nil {
+			t.Fatal(ferr)
+		}
+		if ferr := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); ferr != nil {
+			t.Fatal(ferr)
+		}
+		go func(f *os.File) {
+			time.Sleep(700 * time.Millisecond)
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		}(held)
+		b.now = b.now.Add(20 * time.Second)
+	}
+	r := want("session-a", gib, 1)
+	r.Wait = 10 * time.Second
+	_, err = e.Start(job1, r, nil)
+	if held != nil {
+		defer held.Close()
+	}
+	refused(t, err, "locked")
+	got, berr := e.Budget(0)
+	if berr != nil || len(got.Waiting) != 0 || len(got.Holding) != 0 {
+		t.Errorf("after failure: %+v, %v", got, berr)
+	}
+}

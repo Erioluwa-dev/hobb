@@ -322,3 +322,51 @@ func TestRunInASandboxAsksTheWatcher(t *testing.T) {
 		t.Errorf("became %q", became)
 	}
 }
+
+// A strict run never turns a limit setup failure into an unmanaged launch.
+func TestRunRequireLimitsNeverFallsBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		f    fakeBudget
+		args []string
+		says string
+	}{
+		"missing systemd":   {fakeBudget{err: fmt.Errorf("%w: no bus", scope.ErrNoManager), asks: "{asked}"}, nil, "no bus"},
+		"left where it is":  {fakeBudget{err: fmt.Errorf("own unit: %w", scope.ErrLeft)}, nil, "own unit"},
+		"permission denied": {fakeBudget{err: errors.New("permission denied: busctl")}, nil, "permission denied"},
+		"a fault":           {fakeBudget{panics: true}, nil, "a fault in hobb"},
+		"outside failed":    {fakeBudget{err: errors.New("no answer")}, []string{"--outside", "{asked}"}, "no answer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "ran")
+			var stdout, stderr bytes.Buffer
+			var became [][]string
+			args := append([]string{"--require-limits"}, c.args...)
+			args = append(args, "--", "sh", "-c", `printf x >>"$1"; exit 3`, "sh", file)
+			code := runner{&c.f, strings.NewReader(""), &stdout, &stderr, false, func(path string, args []string) error {
+				became = append(became, append([]string{path}, args...))
+				return errors.New("not in a test")
+			}}.run(args)
+			ran, _ := os.ReadFile(file)
+			if code != exitNoLimits || len(ran) != 0 || len(became) != 0 ||
+				!strings.Contains(stderr.String(), c.says) || !strings.Contains(stderr.String(), "require-limits") ||
+				strings.Contains(stderr.String(), "without a budget") || strings.Contains(stderr.String(), "no room") {
+				t.Errorf("exit %d, ran %q, became %q, said %q", code, ran, became, stderr.String())
+			}
+		})
+	}
+}
+
+func TestRunRequireLimitsKeepsRefusalAndChildExit(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ran")
+	code, _, errs := runs(t, &fakeBudget{err: &scope.Refusal{Short: "no room for 3.0 GB"}},
+		"--require-limits", "--", "sh", "-c", `printf x >>"$1"`, "sh", file)
+	if ran, _ := os.ReadFile(file); code != 75 || len(ran) != 0 || !strings.Contains(errs, "NOT started: no room for 3.0 GB") {
+		t.Errorf("refused: exit %d, ran %q, said %q", code, ran, errs)
+	}
+	f := &fakeBudget{job: scope.Job{Grant: scope.Grant{CPUs: 2, Memory: 3 << 30, Sized: true}}}
+	code, out, errs := runs(t, f, "--require-limits", "--mem", "3G", "--cpus", "2",
+		"--", "sh", "-c", `printf x >>"$1"; echo "$HOBB_CPUS $HOBB_MEMORY"; echo e >&2; exit 7`, "sh", file)
+	if ran, _ := os.ReadFile(file); code != 7 || string(ran) != "x" || out != "2 3221225472\n" || errs != "e\n" {
+		t.Errorf("allowed: exit %d, ran %q, out %q, said %q", code, ran, out, errs)
+	}
+}

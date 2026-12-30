@@ -27,6 +27,9 @@ import (
 const (
 	runWait  = 90 * time.Second
 	runLeast = 64 << 20
+	// The exit code that says limits could not be set and the command did not
+	// start: sysexits' EX_UNAVAILABLE, distinct from a busy machine's 75.
+	exitNoLimits = 69
 	// A shorter job says too little about what the next one needs.
 	hintAfter = 10 * time.Second
 	hintFrom  = 1 << 30
@@ -65,6 +68,7 @@ func (r runner) run(args []string) int {
 	cpus := fs.Int("cpus", 1, "cores the job keeps busy")
 	expect := fs.Duration("for", 0, "how long it will take, as a hint to others")
 	wait := fs.Duration("wait", runWait, "how long to wait for room")
+	require := fs.Bool("require-limits", false, "refuse to run unless hobb can apply the resource limits")
 	session := fs.String("session", "", "who asks; default: found by itself")
 	outside := fs.String(scope.OutsideFlag[2:], "", "used by hobb itself")
 	if err := fs.Parse(args); err != nil {
@@ -114,7 +118,7 @@ func (r runner) run(args []string) int {
 	}
 	req.Label = label.From(strings.Join(started, " "))
 	job, err := r.start(req, *session, *outside)
-	if errors.Is(err, scope.ErrNoManager) && *outside == "" {
+	if errors.Is(err, scope.ErrNoManager) && *outside == "" && !*require {
 		// Probably in an agent's sandbox: ask the watcher, by what our command
 		// line says.
 		if asked, ok := r.Outside(r.request(req, *session)); ok {
@@ -128,6 +132,10 @@ func (r runner) run(args []string) int {
 	if errors.As(err, &refused) {
 		fmt.Fprintf(r.stderr, "hobb: NOT started: %s. `hobb budget` shows who holds what; ask for less, or wait longer in the background with --wait 1h\n", refused.Short)
 		return exitNoRoom
+	}
+	if *require && err != nil {
+		fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be set (--require-limits): %v; this is a setup failure, not a busy machine\n", err)
+		return exitNoLimits
 	}
 	if err != nil {
 		fmt.Fprintf(r.stderr, "hobb: running without a budget: %v\n", err)
@@ -189,6 +197,9 @@ func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool) int {
 	defer runtime.UnlockOSThread()
 	dieWithUs(cmd)
 	if err := cmd.Start(); err != nil {
+		if measured {
+			r.Failed(job)
+		}
 		fmt.Fprintf(r.stderr, "hobb run: %v\n", err)
 		return 126
 	}

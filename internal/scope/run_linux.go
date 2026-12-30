@@ -174,6 +174,7 @@ func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(
 			return nil
 		case errors.Is(err, errBusy) && late:
 			// Others hold promises we could not read, so going ahead is no answer.
+			e.forget(*g)
 			return &Refusal{err.Error()}
 		case err != nil && !errors.Is(err, errBusy):
 			e.forget(*g)

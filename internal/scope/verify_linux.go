@@ -8,9 +8,10 @@ import (
 	"strings"
 )
 
-// VerifyLimits checks that the kernel cgroup files for j show the memory cap
-// and CPU weight that landing the job asked systemd for. It catches a manager
-// that reported success while the controllers were unavailable.
+// VerifyLimits checks that the kernel cgroup files for j, including a nested
+// job's existing outer scope, show the memory cap and CPU weight that landing
+// the job asked systemd for. It catches a manager that reported success while
+// the controllers were unavailable.
 func (j Job) VerifyLimits() error {
 	if j.dir == "" {
 		return fmt.Errorf("verify limits: job %s has no cgroup directory: %w", j.ID, ErrLeft)

@@ -734,3 +734,52 @@ func TestAMoveOutsideTheSliceIsAFailedSetup(t *testing.T) {
 		t.Errorf("still holds: %+v, budget %+v, err %v", e.Outstanding(), got, berr)
 	}
 }
+
+// A nested run reuses its outer scope, and verification reads that scope's files.
+func TestANestedRunUsesTheScopesRealLimits(t *testing.T) {
+	b, e := newRunBox(t)
+	outer, err := e.Start(job1, want("session-a", 3*gib, 2), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.cgroups[job2] = b.cgroups[job1]
+	in, err := e.Start(job2, want("session-a", 3*gib, 2), nil)
+	if err != nil || !in.Nested || in.ID != outer.ID || in.Scope != outer.Scope {
+		t.Fatalf("job %+v, err %v", in, err)
+	}
+	if err := in.VerifyLimits(); err == nil {
+		t.Fatal("verified a nested job without kernel files")
+	}
+	writeLimits(t, e, in, map[string]string{
+		"memory.max": fmt.Sprintf("%d\n", 3*gib),
+		"cpu.weight": "200\n",
+	})
+	if err := in.VerifyLimits(); err != nil {
+		t.Fatalf("nested job's real limits rejected: %v", err)
+	}
+}
+
+// A nested run cannot get different limits from the scope it is already in.
+func TestANestedRunWithOtherLimitsIsRejected(t *testing.T) {
+	for name, c := range map[string]struct{ outer, inner scope.Request }{
+		"less memory": {want("session-a", 3*gib, 2), want("session-a", 2*gib, 2)},
+		"other cpus":  {want("session-a", 3*gib, 2), want("session-a", 3*gib, 1)},
+		"other cap": {
+			func() scope.Request { r := want("session-a", 3*gib, 2); r.Max = 4 * gib; return r }(),
+			want("session-a", 3*gib, 2),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			if _, err := e.Start(job1, c.outer, nil); err != nil {
+				t.Fatal(err)
+			}
+			b.cgroups[job2] = b.cgroups[job1]
+			calls := len(b.calls)
+			in, err := e.Start(job2, c.inner, nil)
+			if err == nil || in.Nested || len(b.calls) != calls {
+				t.Errorf("err = %v, job %+v, %d new calls", err, in, len(b.calls)-calls)
+			}
+		})
+	}
+}

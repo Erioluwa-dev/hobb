@@ -69,7 +69,12 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 	if l, err := e.peek(); err == nil {
 		for _, g := range l.Grants {
 			if !g.Enter && e.ownScope(g.Scope, g.ID, g.Session) && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
-				return Job{Grant: g, Nested: true}, nil
+				if err := nestedLimits(g, r); err != nil {
+					return Job{}, err
+				}
+				j := e.job(g)
+				j.Nested = true
+				return j, nil
 			}
 		}
 	}
@@ -135,6 +140,31 @@ func (e Entrance) land(g Grant, pl place) (Job, error) {
 }
 
 func (e Entrance) job(g Grant) Job { return Job{Grant: g, dir: filepath.Join(e.CgroupRoot, g.Scope)} }
+
+// nestedLimits rejects a nested run that asks for limits other than the ones
+// its existing scope already holds. A nested run cannot change them.
+func nestedLimits(g Grant, r Request) error {
+	wantCap := uint64(0)
+	ok := r.CPUs == g.CPUs
+	switch {
+	case r.Memory == 0 && r.Max == 0:
+		// No memory limit was asked for.
+	case r.Memory == 0:
+		wantCap = max(g.Memory, r.Max)
+		ok = ok && g.Cap == wantCap
+	default:
+		wantCap = r.Memory
+		if r.Max > 0 {
+			wantCap = max(r.Memory, r.Max)
+		}
+		ok = ok && r.Memory == g.Memory && g.Cap == wantCap
+	}
+	if ok {
+		return nil
+	}
+	return fmt.Errorf("nested job asks for memory %s, cap %s, %d cpus, but its scope has memory %s, cap %s, %d cpus: %w",
+		Size(r.Memory), Size(wantCap), r.CPUs, Size(g.Memory), Size(g.Cap), g.CPUs, ErrLeft)
+}
 
 // free is nil for a process that may be moved. One in a service, or in a unit
 // other than its agent's, belongs there: outside it would escape that unit's

@@ -193,6 +193,42 @@ had to wait. Where there is too little to go by it says "not enough data yet".
 - It counts what is running when it looks, every 15 seconds. Programs that start
   and end in between are missed, so a build of many short steps reads too low.
 
+## Repeated agent requests
+
+On a shared four-core Linux machine, we compared two persistent MCP servers.
+One ran commit `7391196`. The other ran `21ab792`, which added CPU sample
+reuse. Times include sending the request and parsing the reply.
+
+| Tool | Calls per build | Median before | Median after | 95th percentile before | 95th percentile after |
+|---|---:|---:|---:|---:|---:|
+| `agents` | 15 | 254 ms | 26 ms | 1,252 ms | 60 ms |
+| `advise` | 15 | 358 ms | 28 ms | 655 ms | 740 ms |
+| `budget` | 150 | 326 ms | 16 ms | 471 ms | 326 ms |
+
+[The benchmark](../bench/repeated.py) warms up each tool once and alternates
+which build goes first. It waits 600 ms between pairs for `agents` and
+`advise`. For `budget` it sends 15 bursts of 10 requests to each build,
+with 600 ms before each burst. With only 15 calls the 95th percentile is
+the slowest call. The slowest `advise` call took longer in the new build.
+
+`agents` and `advise` measure CPU use since the last reading when it is
+between half a second and two minutes old. `budget` reads current reservations
+every time. It can reuse CPU counters from 300 to 500 ms ago if the reservations
+still match. Without a suitable reading, hobb takes a fresh sample. A new
+command-line process starts without that history.
+
+To repeat the comparison, run these commands from a checkout with the full
+Git history. The second binary uses the code you have checked out.
+
+```bash
+tmp=$(mktemp -d)
+mkdir "$tmp/base"
+git archive 7391196 | tar -x -C "$tmp/base"
+(cd "$tmp/base" && go build -o "$tmp/before" ./cmd/hobb)
+go build -o "$tmp/after" ./cmd/hobb
+python3 bench/repeated.py --before "$tmp/before" --after "$tmp/after" --runs 15
+```
+
 ## Compared with abtop and agtop
 
 Next to the two closest tools, on a 4-core VPS with 12 live agent sessions and

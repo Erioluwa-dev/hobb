@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Erioluwa-dev/hobb/internal/activity"
@@ -88,6 +89,9 @@ func rebuildable(root, name string) bool {
 // on the machine, and tests must not.
 var Using = activity.Using
 
+// maxInspecting bounds how many worktrees are checked at once.
+const maxInspecting = 4
+
 // Inspect looks at every worktree of the repo holding dir.
 func Inspect(dir string) ([]Worktree, error) {
 	entries, err := gitinfo.Worktrees(dir)
@@ -102,9 +106,12 @@ func Inspect(dir string) ([]Worktree, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []Worktree
+	out := make([]Worktree, len(entries))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, maxInspecting)
 	for i, e := range entries {
-		w := Worktree{
+		w := &out[i]
+		*w = Worktree{
 			Path: e.Path, Project: entries[0].Path, Branch: e.Branch, Main: i == 0,
 			UsedBy: used.ByDir[e.Path], UncheckedOther: used.HiddenOther,
 			Blocks: []string{}, Freed: -1,
@@ -117,9 +124,15 @@ func Inspect(dir string) ([]Worktree, error) {
 				w.block("holds another worktree (%s)", o.Path)
 			}
 		}
-		w.inspect(used.HiddenOur)
-		out = append(out, w)
+		slots <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			w.inspect(used.HiddenOur)
+		}()
 	}
+	wg.Wait()
 	return out, nil
 }
 

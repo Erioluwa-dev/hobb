@@ -494,3 +494,55 @@ func TestDiscardPlanIsForThatWorktreeOnly(t *testing.T) {
 		t.Fatalf("own plan refused: %v %v", ok, err)
 	}
 }
+
+// The git shim holds each `status` until a second one has started, so checks
+// that run one at a time leave an "alone" file behind.
+func TestInspectChecksWorktreesTogetherAndKeepsOrder(t *testing.T) {
+	main, wt := setup(t)
+	third := filepath.Join(filepath.Dir(main), "wt3")
+	run(t, main, "worktree", "add", "-q", "-b", "three", third)
+	put(t, filepath.Join(wt, "new.txt"))
+	put(t, filepath.Join(third, ".env"))
+
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, seen := t.TempDir(), t.TempDir()
+	shim := `#!/bin/sh
+wait_for_second() {
+	: > "$SEEN/status.$$"
+	n=0
+	while [ "$(ls "$SEEN" | grep -c '^status')" -lt 2 ]; do
+		n=$((n+1))
+		if [ $n -ge 100 ]; then : > "$SEEN/alone"; return; fi
+		sleep 0.05
+	done
+}
+[ "$3" = status ] && wait_for_second
+exec "$REAL" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL", real)
+	t.Setenv("SEEN", seen)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	all, err := Inspect(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(seen, "alone")); err == nil {
+		t.Error("worktrees were checked one at a time")
+	}
+	want := []struct{ path, block string }{{main, "main checkout"}, {wt, "1 uncommitted"}, {third, "1 ignored file"}}
+	if len(all) != len(want) {
+		t.Fatalf("got %d worktrees", len(all))
+	}
+	for i, c := range want {
+		if all[i].Path != c.path || len(all[i].Blocks) != 1 || !strings.Contains(all[i].Blocks[0], c.block) {
+			t.Errorf("%d: %s %v, want %s %q", i, all[i].Path, all[i].Blocks, c.path, c.block)
+		}
+	}
+}

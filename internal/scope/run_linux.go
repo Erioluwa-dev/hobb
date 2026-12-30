@@ -2,6 +2,7 @@ package scope
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Erioluwa-dev/hobb/internal/engine"
@@ -312,11 +314,7 @@ func (e Entrance) budget(look time.Duration, readCPU bool) (Budget, time.Duratio
 	}
 	b := Budget{Memory: r.Memory, Total: pl.total, Cores: r.CPUs, CPUs: e.CPUs, Holding: []Use{}, Waiting: []Use{}}
 	if look > 0 {
-		before := e.cpuUsed(l)
-		if busy, err := busyCores(look); err == nil {
-			// Granted cores are taken already, busy or not; the rest of the
-			// work comes on top.
-			others := max(0, busy-(e.cpuUsed(l)-before).Seconds()/look.Seconds())
+		if others, ok := e.otherCores(l, pl, look); ok {
 			b.Cores = max(0, b.Cores-int(math.Round(others)))
 		}
 	}
@@ -387,6 +385,158 @@ func (e Entrance) cpuUsed(l ledger) time.Duration {
 		}
 	}
 	return all
+}
+
+// lookSample stores only counters, never a budget or a ledger. Each budget
+// reads the ledger again before it can use a sample.
+type lookSample struct {
+	key       string
+	at        time.Time
+	idle, all uint64
+	granted   []time.Duration
+}
+
+var recentLook struct {
+	sync.Mutex
+	history []lookSample
+}
+
+const (
+	// The range of ages at which an earlier sample is worth comparing with.
+	sampleMin = 300 * time.Millisecond
+	sampleMax = 500 * time.Millisecond
+	// The least time between two kept samples. It is at most half the range
+	// above, so frequent calls always leave one inside it, and it bounds the
+	// history to six samples.
+	sampleGap = 100 * time.Millisecond
+)
+
+// remember is the history, oldest first, after a look. It drops samples that
+// are too old or were taken under other grants, and skips current when it is
+// too close to the newest kept, so quick calls do not push out older ones.
+func remember(history []lookSample, current lookSample) []lookSample {
+	if n := len(history); n > 0 {
+		newest := history[n-1]
+		// Concurrent callers can finish out of order.
+		if !current.at.After(newest.at) {
+			return history
+		}
+		if newest.key != current.key {
+			return []lookSample{current}
+		}
+	}
+	history = slices.DeleteFunc(history, func(s lookSample) bool { return current.at.Sub(s.at) > sampleMax })
+	if n := len(history); n > 0 && current.at.Sub(history[n-1].at) < sampleGap {
+		return history
+	}
+	return append(history, current)
+}
+
+// recentCores compares current with the newest sample it can be compared with.
+func recentCores(history []lookSample, current lookSample) (float64, bool) {
+	for _, previous := range slices.Backward(history) {
+		if others, ok := sampledCores(previous, current); ok {
+			return others, true
+		}
+	}
+	return 0, false
+}
+
+func (e Entrance) lookSample(l ledger, pl place) (lookSample, error) {
+	key, err := json.Marshal(struct {
+		Root, CgroupRoot, Slice string
+		Grants                  []Grant
+	}{pl.root, e.CgroupRoot, e.Slice, l.Grants})
+	if err != nil {
+		return lookSample{}, err
+	}
+	idle, all, err := cpuTicks()
+	if err != nil {
+		return lookSample{}, err
+	}
+	var granted []time.Duration
+	for _, g := range l.Grants {
+		if g.CPUs == 0 {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(e.CgroupRoot, g.Scope, "cpu.stat"))
+		if err != nil {
+			return lookSample{}, err
+		}
+		first, _, _ := strings.Cut(string(b), "\n")
+		value, ok := strings.CutPrefix(first, "usage_usec ")
+		n, err := strconv.ParseInt(value, 10, 64)
+		if !ok || err != nil || n < 0 {
+			return lookSample{}, errors.New("invalid granted CPU counter")
+		}
+		granted = append(granted, time.Duration(n)*time.Microsecond)
+	}
+	return lookSample{string(key), time.Now(), idle, all, granted}, nil
+}
+
+func (e Entrance) otherCores(l ledger, pl place, look time.Duration) (float64, bool) {
+	if look == Look {
+		current, err := e.lookSample(l, pl)
+		if err == nil {
+			recentLook.Lock()
+			others, ok := recentCores(recentLook.history, current)
+			recentLook.history = remember(recentLook.history, current)
+			recentLook.Unlock()
+			if ok {
+				return others, true
+			}
+		} else {
+			recentLook.Lock()
+			recentLook.history = nil
+			recentLook.Unlock()
+		}
+	}
+	before := e.cpuUsed(l)
+	busy, err := busyCores(look)
+	after := e.cpuUsed(l)
+	if look == Look && err == nil {
+		if sample, sampleErr := e.lookSample(l, pl); sampleErr == nil {
+			recentLook.Lock()
+			recentLook.history = remember(recentLook.history, sample)
+			recentLook.Unlock()
+		}
+	}
+	if err != nil {
+		return 0, false
+	}
+	return max(0, busy-(after-before).Seconds()/look.Seconds()), true
+}
+
+// sampledCores is how many cores work outside the grants kept busy between two
+// samples. It refuses samples that cannot be compared.
+func sampledCores(previous, current lookSample) (float64, bool) {
+	// A shorter interval is noisy and a longer one is out of date.
+	elapsed := current.at.Sub(previous.at)
+	if previous.key != current.key || elapsed < sampleMin || elapsed > sampleMax ||
+		current.all <= previous.all || current.idle < previous.idle ||
+		current.idle-previous.idle > current.all-previous.all {
+		return 0, false
+	}
+	delta, ok := grantDelta(previous.granted, current.granted)
+	if !ok {
+		return 0, false
+	}
+	busy := float64(runtime.NumCPU()) * (1 - float64(current.idle-previous.idle)/float64(current.all-previous.all))
+	return max(0, busy-delta.Seconds()/elapsed.Seconds()), true
+}
+
+func grantDelta(before, after []time.Duration) (time.Duration, bool) {
+	if len(before) != len(after) {
+		return 0, false
+	}
+	var delta time.Duration
+	for i := range before {
+		if after[i] < before[i] {
+			return 0, false
+		}
+		delta += after[i] - before[i]
+	}
+	return delta, true
 }
 
 // busyCores is how many cores worked, on average, over look.

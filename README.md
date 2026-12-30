@@ -198,6 +198,8 @@ in tests and dry runs. Claude Code and Codex have used it for real work; the oth
 agents named above have not. Every change is tested on Linux and Windows, with a real
 install on each. macOS has not been tried.
 
+The [development logbook](docs/logbook.md) covers the safety checks we plan to test and how we will measure completed jobs per hour.
+
 ## Privacy
 
 Everything stays on your machine. hobb reads process facts and session

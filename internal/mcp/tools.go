@@ -90,7 +90,10 @@ func toolList() []tool {
 		{Name: "budget", Title: "How much you may use",
 			Description: "How many cores and how much memory you may use right now, which jobs hold the rest, and who waits. Call before " +
 				"heavy or long work, then start it with the shell command `hobb run --mem <size> --cpus <n> -- <command>`, which waits its " +
-				"turn and keeps that much for it. Looking reserves nothing. Linux only.",
+				"turn and keeps that much for it. If hobb cannot set the limits, `hobb run` warns and runs the command uncapped. For a job " +
+				"that must not run uncapped, add `--require-limits`: it refuses before starting with exit 69, a setup failure and not a " +
+				"busy machine. Do not silently retry a job that ran uncapped or failed to set limits; opt in with `--require-limits` when " +
+				"retrying it. Looking reserves nothing. Linux only.",
 			InputSchema: object(map[string]any{})},
 		{Name: "health", Title: "Machine health",
 			Description: "Disk, memory, pressure and failed services right now, each with a level: ok, warning or critical. Read-only. Linux only.",

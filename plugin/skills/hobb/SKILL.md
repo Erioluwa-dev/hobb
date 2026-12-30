@@ -20,6 +20,8 @@ Leave these to hobb:
 
 It waits its turn, keeps that much for the job and caps the job there. Ask for what the job needs: too little gets it killed, too much makes others wait. When the peak varies, `--mem 3G --max 5G` keeps 3 GB and caps at 5. Without `--mem` nothing is capped tightly, but only 1 GB is kept. For a long queue run it in the background with `--wait 1h`; never write a waiting loop of your own. A command that only orders work or waits for it (a remote render, a CI watch, a queue's client) runs without `hobb run`: it would keep a turn from others, even from the job it waits for. The command can size itself by `$HOBB_CPUS` and `$HOBB_MEMORY`.
 
+If hobb cannot set the limits, `hobb run` warns and runs the command uncapped. For a job that must not run uncapped (for example a build or test with side effects), add `--require-limits`: it refuses before starting with exit 69, a setup failure and not a busy machine. Do not silently retry a job that ran uncapped or failed to set limits; opt in with `--require-limits` when retrying it.
+
 **The machine is slow**: `advise` and `health` name what is short and whose job is behind it; `agents` shows every session's jobs. Act on your own jobs. For another's, use "Before stopping" below, or tell the user what `advise` suggests.
 
 **A port is taken**: `port`. If the server is yours, reuse or stop it. If not, use another port, or ask first as below.

@@ -38,7 +38,9 @@ const (
 	noteStart = "<!-- hobb: written by hobb connect, taken out by hobb connect --remove -->\n"
 	noteEnd   = "<!-- /hobb -->\n"
 	advice    = "This machine is shared with other agents. Before a build, test suite, render or any other heavy or long command, run `hobb budget`, " +
-		"then start it with `hobb run --mem <size> --cpus <n> -- <command>`, not with `nice`. It waits its turn. Not for a command that only waits for work done elsewhere. \"NOT started\" with exit 75 means no room yet.\n"
+		"then start it with `hobb run --mem <size> --cpus <n> -- <command>`, not with `nice`. It waits its turn. Not for a command that only waits for work done elsewhere. \"NOT started\" with exit 75 means no room yet. " +
+		"If hobb cannot set the limits, `hobb run` warns and runs the command without a budget (uncapped). For a job that must not run uncapped, add `--require-limits`: it refuses before starting with exit 69, a setup failure and not a busy machine. " +
+		"Do not silently retry a job that ran uncapped or failed to set limits; opt in with `--require-limits` when retrying it.\n"
 	note = noteStart + advice + noteEnd
 )
 

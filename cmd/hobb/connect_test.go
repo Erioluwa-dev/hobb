@@ -71,6 +71,80 @@ func TestConnect(t *testing.T) {
 	}
 }
 
+func TestConnectAdviceRequiresLimitsOptIn(t *testing.T) {
+	home := t.TempDir()
+	codex := filepath.Join(home, ".codex", "AGENTS.md")
+	do := func(args ...string) string {
+		var out bytes.Buffer
+		connect(args, home, "/opt/hobb", func(p string) (string, error) {
+			if p == "codex" {
+				return p, nil
+			}
+			return "", errors.New("no")
+		}, &out, &out)
+		return out.String()
+	}
+	out := do()
+	for _, text := range []string{out, note} {
+		for _, want := range []string{"--require-limits", "exit 69", "setup failure", "silently retry"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("guidance lacks %q in\n%s", want, text)
+			}
+		}
+		for _, want := range []string{"without a budget", "exit 75"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("default guidance lacks %q in\n%s", want, text)
+			}
+		}
+	}
+	do("--yes")
+	got := readFile(t, codex)
+	if got != note {
+		t.Fatalf("written note differs:\n%q", got)
+	}
+}
+
+func TestConnectNoteUpdatePreservesUserText(t *testing.T) {
+	home := t.TempDir()
+	codex := filepath.Join(home, ".codex", "AGENTS.md")
+	do := func(args ...string) string {
+		var out bytes.Buffer
+		connect(args, home, "/opt/hobb", func(p string) (string, error) {
+			if p == "codex" {
+				return p, nil
+			}
+			return "", errors.New("no")
+		}, &out, &out)
+		return out.String()
+	}
+	const mine = "# Mine\n\nkeep this\n"
+	old := mine + "\n" + noteStart + "old advice\n" + noteEnd
+	if err := os.MkdirAll(filepath.Dir(codex), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(codex, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	do("--yes")
+	got := readFile(t, codex)
+	if got != mine+"\n"+note || strings.Count(got, noteStart) != 1 {
+		t.Errorf("update did not replace old note in place:\n%q", got)
+	}
+	do("--remove", "--yes")
+	if after := readFile(t, codex); after != mine {
+		t.Errorf("removal did not restore user text:\n%q", after)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
 func TestConnectNotes(t *testing.T) {
 	home := t.TempDir()
 	codex, gemini := filepath.Join(home, ".codex", "AGENTS.md"), filepath.Join(home, ".gemini", "GEMINI.md")

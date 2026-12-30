@@ -152,14 +152,24 @@ func lookupBase(project string) (string, error) {
 	if err != nil && !errors.As(err, &exitErr) {
 		return "", fmt.Errorf("run git: %w", err)
 	}
-	for _, name := range []string{"main", "master"} {
-		err := git(project, "rev-parse", "--verify", "--quiet", "refs/heads/"+name).Run()
-		if err == nil {
-			return name, nil
-		}
+	out, err = git(project, "for-each-ref", "--format=%(refname)", "refs/heads/main", "refs/heads/master").Output()
+	if err != nil {
 		if !errors.As(err, &exitErr) {
 			return "", fmt.Errorf("run git: %w", err)
 		}
+		out = nil
+	}
+	hasMaster := false
+	for _, ref := range strings.Split(string(out), "\n") {
+		switch ref {
+		case "refs/heads/main":
+			return "main", nil
+		case "refs/heads/master":
+			hasMaster = true
+		}
+	}
+	if hasMaster {
+		return "master", nil
 	}
 	return "", fmt.Errorf("no base branch in %s (tried origin/HEAD, main, master)", project)
 }

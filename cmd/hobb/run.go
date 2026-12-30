@@ -126,6 +126,9 @@ func (r runner) run(args []string) int {
 			if exe, xerr := os.Executable(); xerr == nil {
 				again := []string{"hobb", "run", scope.OutsideFlag, asked, "--wait", wait.String(), "--cpus", strconv.Itoa(*cpus)}
 				if *require {
+					if *most != "" {
+						again = append(again, "--max", *most)
+					}
 					again = append(again, "--require-limits")
 				}
 				again = append(again, "--")
@@ -145,6 +148,13 @@ func (r runner) run(args []string) int {
 	// A service manager may report success while the kernel shows no such
 	// limit. Strict runs read the kernel's own files before starting anything.
 	if *require {
+		if req.Max > 0 && job.Cap > req.Max {
+			if !job.Nested {
+				r.Failed(job)
+			}
+			fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be verified (--require-limits): job cap %s is above --max %s; this is a setup failure, not a busy machine\n", scope.Size(job.Cap), scope.Size(req.Max))
+			return exitNoLimits
+		}
 		if verr := job.VerifyLimits(); verr != nil {
 			if !job.Nested {
 				r.Failed(job)

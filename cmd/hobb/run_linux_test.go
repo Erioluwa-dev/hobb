@@ -376,7 +376,8 @@ func TestRunRequireLimitsKeepsRefusalAndChildExit(t *testing.T) {
 }
 
 // In a sandbox a strict run still asks the watcher, and the relaunched process
-// keeps the strict flag so a watcher failure cannot become an unmanaged launch.
+// keeps the strict flag and explicit --max so a watcher failure or a cap above
+// --max cannot become an unmanaged launch.
 func TestRunRequireLimitsStillAsksTheWatcher(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "ran")
 	var stdout, stderr bytes.Buffer
@@ -385,12 +386,75 @@ func TestRunRequireLimitsStillAsksTheWatcher(t *testing.T) {
 	code := runner{f, strings.NewReader(""), &stdout, &stderr, false, func(path string, args []string) error {
 		became = append(became, append([]string{path}, args...))
 		return errors.New("not in a test")
-	}}.run([]string{"--require-limits", "--mem", "1G", "--cpus", "2", "--wait", "5s", "--", "sh", "-c", `printf x >>"$1"`, "sh", file})
+	}}.run([]string{"--require-limits", "--mem", "1G", "--max", "2G", "--cpus", "2", "--wait", "5s", "--", "sh", "-c", `printf x >>"$1"`, "sh", file})
 	ran, _ := os.ReadFile(file)
-	if len(ran) != 0 || code != exitNoLimits || len(became) != 1 ||
-		!slices.Contains(became[0], "--require-limits") || !slices.Contains(became[0], scope.OutsideFlag) ||
-		!slices.Contains(became[0], "sh") {
-		t.Errorf("exit %d, ran %q, became %q, said %q", code, ran, became, stderr.String())
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{exe, "hobb", "run", scope.OutsideFlag, "{asked}", "--wait", "5s", "--cpus", "2", "--max", "2G", "--require-limits", "--", "sh", "-c", `printf x >>"$1"`, "sh", file}
+	if len(ran) != 0 || code != exitNoLimits || len(became) != 1 || !slices.Equal(became[0], want) {
+		t.Errorf("exit %d, ran %q, became %q, want %q, said %q", code, ran, became, want, stderr.String())
+	}
+}
+
+// Without --require-limits, a sandbox relaunch keeps its old command line and
+// does not add --max.
+func TestRunInASandboxDoesNotAddMaxWhenNotStrict(t *testing.T) {
+	var out bytes.Buffer
+	var became [][]string
+	f := &fakeBudget{err: fmt.Errorf("%w: no bus", scope.ErrNoManager), asks: "{asked}"}
+	runner{f, nil, &out, &out, false, func(path string, args []string) error {
+		became = append(became, append([]string{path}, args...))
+		return errors.New("not in a test")
+	}}.run([]string{"--mem", "1G", "--max", "2G", "--cpus", "2", "--wait", "5s", "--", "true"})
+	if len(became) != 1 || slices.Contains(became[0], "--max") {
+		t.Errorf("became %q", became)
+	}
+}
+
+// A strict run refuses a watcher's job whose cap is above the explicit --max,
+// before the command starts.
+func TestRunRequireLimitsRejectsJobCapAboveMax(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ran")
+	var stdout, stderr bytes.Buffer
+	var became [][]string
+	f := &fakeBudget{job: scope.Job{Grant: scope.Grant{Memory: 1 << 30, Cap: 2 << 30, Sized: true}}}
+	code := runner{f, strings.NewReader(""), &stdout, &stderr, false, func(path string, args []string) error {
+		became = append(became, append([]string{path}, args...))
+		return errors.New("not in a test")
+	}}.run([]string{"--require-limits", "--outside", "{asked}", "--mem", "1G", "--max", "1G", "--", "sh", "-c", `printf x >>"$1"`, "sh", file})
+	ran, _ := os.ReadFile(file)
+	said := stderr.String()
+	if code != exitNoLimits || len(ran) != 0 || len(became) != 0 || f.failed != 1 ||
+		!strings.Contains(said, "require-limits") || !strings.Contains(said, "cap") || !strings.Contains(said, "above --max") ||
+		strings.Contains(said, "without a budget") || strings.Contains(said, "no room") {
+		t.Errorf("exit %d, ran %q, became %q, failed %d, said %q", code, ran, became, f.failed, said)
+	}
+}
+
+// A strict run accepts a watcher's job whose cap matches --max.
+func TestRunRequireLimitsAcceptsJobCapAtMax(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ran")
+	var stdout, stderr bytes.Buffer
+	f := &fakeBudget{job: scope.Job{Grant: scope.Grant{Memory: 1 << 30, Cap: 1 << 30, Sized: true}}}
+	code := runner{f, strings.NewReader(""), &stdout, &stderr, false, func(string, []string) error {
+		return errors.New("not in a test")
+	}}.run([]string{"--require-limits", "--outside", "{asked}", "--mem", "1G", "--max", "1G", "--", "sh", "-c", `printf x >>"$1"`, "sh", file})
+	ran, _ := os.ReadFile(file)
+	if code != exitNoLimits || len(ran) != 0 || f.failed != 1 || strings.Contains(stderr.String(), "above --max") {
+		t.Errorf("exit %d, ran %q, failed %d, said %q", code, ran, f.failed, stderr.String())
+	}
+}
+
+// Without --require-limits, a returned cap above --max still runs the command.
+func TestRunWithoutRequireLimitsAcceptsJobCapAboveMax(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ran")
+	f := &fakeBudget{job: scope.Job{Grant: scope.Grant{Memory: 1 << 30, Cap: 2 << 30, Sized: true}}}
+	code, _, errs := runs(t, f, "--outside", "{asked}", "--mem", "1G", "--max", "1G", "--", "sh", "-c", `printf x >>"$1"; exit 7`, "sh", file)
+	ran, _ := os.ReadFile(file)
+	if code != 7 || string(ran) != "x" || errs != "" {
+		t.Errorf("exit %d, ran %q, said %q", code, ran, errs)
 	}
 }
 

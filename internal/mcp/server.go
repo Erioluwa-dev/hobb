@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Erioluwa-dev/hobb/internal/activity"
 	"github.com/Erioluwa-dev/hobb/internal/disk"
 	"github.com/Erioluwa-dev/hobb/internal/engine"
 	"github.com/Erioluwa-dev/hobb/internal/kill"
@@ -38,6 +39,12 @@ const (
 	codeInternal       = -32603
 )
 
+// ActivityReader reads live agent activity for the agents and advise tools.
+// *activity.Sampler is the machine reader; tests pass a stand-in.
+type ActivityReader interface {
+	Take(sample, idle time.Duration, warn func(string)) (activity.Report, error)
+}
+
 // Deps is the outside world, so tests run against fakes.
 type Deps struct {
 	Snapshot func() (engine.Snapshot, error)
@@ -50,6 +57,9 @@ type Deps struct {
 	Sleep func(time.Duration)
 	Getwd func() (string, error)
 	Du    func(paths []string, warn func(string)) (disk.Report, error)
+	// Activity reads agent activity for agents and advise; nil uses one
+	// activity.NewSampler() per server.
+	Activity ActivityReader
 	// Warn reports problems that are not protocol messages; it must never
 	// write to the protocol stream.
 	Warn func(string)
@@ -64,10 +74,18 @@ type Server struct {
 	// connection is unusable and Serve returns it.
 	writeErr error
 
+	// activityMu guards the server's one activity sampler, so repeated
+	// agents and advise calls reuse the previous look and never enter the
+	// sampler concurrently, since it keeps maps across looks.
+	activityMu sync.Mutex
+
 	tickets tickets
 }
 
 func New(d Deps) *Server {
+	if d.Activity == nil {
+		d.Activity = activity.NewSampler()
+	}
 	return &Server{d: d, tickets: tickets{live: map[string]ticket{}, spent: map[string]time.Time{}}}
 }
 

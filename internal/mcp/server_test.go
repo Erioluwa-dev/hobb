@@ -171,7 +171,7 @@ type harness struct {
 // wt-a, launcher gone, an hour old) to a server whose cwd is outside any
 // worktree, so nothing is blocked by the own-worktree rule unless a test
 // moves the cwd.
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, opts ...func(*Deps)) *harness {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOBB_HOME", home)
@@ -185,7 +185,7 @@ func newHarness(t *testing.T) *harness {
 	}}
 	h := &harness{t: t, lines: make(chan string, 64), done: make(chan error, 1), snap: snap, killer: &fakeKiller{}, clock: &fakeClock{now: now}, cwd: `C:\elsewhere`, home: home}
 	git := fakeGit{owners: []model.Owner{{Worktree: wtA, Branch: "feat-a", Project: `C:\repo`}}}
-	srv := New(Deps{
+	deps := Deps{
 		Snapshot: snap.take,
 		Git:      git,
 		Killer:   h.killer,
@@ -197,7 +197,11 @@ func newHarness(t *testing.T) *harness {
 			return disk.Report{Projects: []disk.ProjectUsage{{}}}, nil
 		},
 		Warn: func(w string) { t.Logf("warn: %s", w) },
-	})
+	}
+	for _, opt := range opts {
+		opt(&deps)
+	}
+	srv := New(deps)
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	go func() {

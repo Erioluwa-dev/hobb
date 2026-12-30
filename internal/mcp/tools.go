@@ -271,12 +271,18 @@ func (s *Server) du(raw json.RawMessage) toolResult {
 // agentIdle matches the CLI's default for `hobb agents --idle`.
 const agentIdle = 3 * time.Hour
 
+func (s *Server) readActivity(sample, idle time.Duration) (activity.Report, error) {
+	s.activityMu.Lock()
+	defer s.activityMu.Unlock()
+	return s.d.Activity.Take(sample, idle, s.d.Warn)
+}
+
 func (s *Server) agents(raw json.RawMessage) toolResult {
 	var a struct{}
 	if err := decodeArgs(raw, &a); err != nil {
 		return fail(err.Error())
 	}
-	r, err := activity.Take(200*time.Millisecond, agentIdle, s.d.Warn)
+	r, err := s.readActivity(200*time.Millisecond, agentIdle)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -284,15 +290,21 @@ func (s *Server) agents(raw json.RawMessage) toolResult {
 }
 
 func (s *Server) advise(raw json.RawMessage) toolResult {
-	var a struct{}
-	if err := decodeArgs(raw, &a); err != nil {
+	var args struct{}
+	if err := decodeArgs(raw, &args); err != nil {
 		return fail(err.Error())
 	}
-	r, err := govern.Now(s.d.Warn)
+	// Same windows as govern.Now, but through this server's sampler so
+	// repeated agents and advise calls reuse the previous look.
+	r, err := s.readActivity(govern.Look, 3*time.Hour)
 	if err != nil {
 		return fail(err.Error())
 	}
-	return result(r, false)
+	a, err := govern.From(r, s.d.Warn)
+	if err != nil {
+		return fail(err.Error())
+	}
+	return result(a, false)
 }
 
 func (s *Server) budget(raw json.RawMessage) toolResult {

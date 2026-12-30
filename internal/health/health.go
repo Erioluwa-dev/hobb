@@ -133,6 +133,7 @@ type entry struct {
 	LowerAt   time.Time `json:"lower_at,omitempty"`
 	CalmAt    time.Time `json:"calm_at,omitempty"`
 	LastRead  time.Time `json:"last_read,omitempty"`
+	FailedAt  time.Time `json:"failed_at,omitempty"`
 	Identity  string    `json:"identity,omitempty"`
 	Candidate string    `json:"candidate_identity,omitempty"`
 	TimersSet bool      `json:"timers_set,omitempty"`
@@ -194,7 +195,11 @@ func (t *Tracker) UpdateResult(now time.Time, result Result) []Alert {
 	}
 	// A failed unit or a mount that vanished has no reading left to clear it.
 	for key, e := range t.Entries {
-		if seen[key] || !sourceOK(key, result) {
+		if seen[key] {
+			continue
+		}
+		if !sourceOK(key, result) {
+			e.FailedAt = now
 			continue
 		}
 		if e.Sent != OK {
@@ -233,11 +238,14 @@ func migrateEntry(e *entry, now time.Time) {
 func restartLongPending(e *entry, r Reading, now time.Time) {
 	hold := max(r.rule.Hold, stepDownHold(r.rule))
 	long := !e.LastRead.IsZero() && hold > 0 && now.Sub(e.LastRead) > hold
-	if long {
+	failed := !e.FailedAt.IsZero() && e.FailedAt.After(e.LastRead)
+	oldLong := !e.LastRead.IsZero() && r.rule.Hold > 0 && now.Sub(e.LastRead) > r.rule.Hold
+	if (e.Sent == OK && oldLong) || (long && failed) {
 		e.WarnAt, e.CritAt, e.LowerAt, e.CalmAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
 		e.Pending, e.PendedAt = OK, now
 	}
 	e.LastRead = now
+	e.FailedAt = time.Time{}
 }
 
 func trackIdentity(e *entry, r Reading) bool {

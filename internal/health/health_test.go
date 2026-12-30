@@ -488,3 +488,17 @@ func TestLongReaderOutagePreservesOpenCriticalAlert(t *testing.T) {
 		t.Fatalf("open alert reminder: %+v", a)
 	}
 }
+
+func TestSparseValidReadingsKeepEscalationHold(t *testing.T) {
+	r := Rule{Warn: 5, Crit: 10, Clear: 2, Hold: 30 * time.Second}
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.Update(t0, []Reading{reading("x", 6, r, "x")})
+	if a := tr.Update(t0.Add(30*time.Second), []Reading{reading("x", 6, r, "x")}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("initial alert: %+v", a)
+	}
+	tr.Update(t0.Add(45*time.Second), []Reading{reading("x", 11, r, "x")})
+	if a := tr.Update(t0.Add(2*time.Minute+30*time.Second), []Reading{reading("x", 11, r, "x")}); len(a) != 1 || a[0].Level != Critical {
+		t.Fatalf("sparse reading dropped escalation hold: %+v", a)
+	}
+}

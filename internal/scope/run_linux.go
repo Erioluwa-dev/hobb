@@ -68,7 +68,7 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 	}
 	if l, err := e.peek(); err == nil {
 		for _, g := range l.Grants {
-			if !g.Enter && g.Scope != "" && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
+			if !g.Enter && e.ownScope(g.Scope, g.ID, g.Session) && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
 				return Job{Grant: g, Nested: true}, nil
 			}
 		}
@@ -81,6 +81,16 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 		return Job{}, err
 	}
 	return e.land(g, pl)
+}
+
+// ownScope reports whether scope is a live hobb scope of this slice named after
+// its grant and session. A ledger entry that only resembles one grants nothing.
+func (e Entrance) ownScope(scope, id, session string) bool {
+	if scope == "" || !path.IsAbs(scope) || scope != path.Clean(scope) || path.Base(scope) != id || path.Base(path.Dir(scope)) != e.Slice {
+		return false
+	}
+	got, ok := Session(scope)
+	return ok && got == session
 }
 
 // prepare checks what r asks for the process pid, in cgroup group, and makes it

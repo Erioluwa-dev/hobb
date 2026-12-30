@@ -664,3 +664,73 @@ func TestALedgerThatCannotBeReadForgetsItsWaiter(t *testing.T) {
 		t.Errorf("after failure: %+v, %v", got, berr)
 	}
 }
+
+// A ledger entry that only looks like a hobb scope cannot exempt a job from limits.
+func TestAMisleadingNestedGrantIsNotTrusted(t *testing.T) {
+	const validID = "hobb-session-a-0000beef.scope"
+	for name, c := range map[string]struct {
+		scope, id, session string
+		wantErr            bool
+	}{
+		"another slice": {"/system.slice/agent.service", validID, "session-a", false},
+		"wrong slice":   {"/system.slice/" + validID, validID, "session-a", true},
+		"wrong parent":  {"/hobb.slice/sub/" + validID, validID, "session-a", false},
+		"wrong id":      {"/hobb.slice/other.scope", validID, "session-a", false},
+		"wrong session": {"/hobb.slice/" + validID, validID, "session-b", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			g := scope.Grant{ID: c.id, Session: c.session, Memory: gib, Cap: gib, Pid: job1,
+				Start: uint64(job1), Boot: "boot", Scope: c.scope, At: b.now, CPUs: 1, Sized: true}
+			raw, err := json.Marshal(struct {
+				Grants []scope.Grant `json:"grants"`
+			}{[]scope.Grant{g}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := home.File("budget.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b.cgroups[job2] = c.scope
+			j, err := e.Start(job2, want("session-a", gib, 1), nil)
+			if c.wantErr {
+				if !errors.Is(err, scope.ErrLeft) || j.Nested {
+					t.Errorf("err = %v, job %+v", err, j)
+				}
+				return
+			}
+			if err != nil || j.Nested || b.cgroups[job2] == c.scope || !strings.HasPrefix(b.cgroups[job2], "/hobb.slice/") {
+				t.Errorf("err = %v, job %+v, cgroup %q", err, j, b.cgroups[job2])
+			}
+		})
+	}
+}
+
+type misplaced struct{ *box }
+
+func (m misplaced) StartScope(name, slice string, pid int32, weight, max uint64) error {
+	m.calls = append(m.calls, fmt.Sprintf("start %s %d %d", slice, pid, max))
+	if m.fail["start"] == nil && !m.stuck {
+		m.cgroups[pid] = "/elsewhere.slice/" + name
+	}
+	return m.fail["start"]
+}
+
+// A move that lands the process outside the hobb slice is not a successful setup.
+func TestAMoveOutsideTheSliceIsAFailedSetup(t *testing.T) {
+	b, e := newRunBox(t)
+	e.Systemd = misplaced{b}
+	_, err := e.Start(job1, want("session-a", gib, 1), nil)
+	var r *scope.Refusal
+	if err == nil || errors.As(err, &r) {
+		t.Fatalf("err = %v", err)
+	}
+	got, berr := e.Budget(0)
+	if berr != nil || e.Outstanding() != 0 || len(got.Holding) != 0 || len(got.Waiting) != 0 {
+		t.Errorf("still holds: %+v, budget %+v, err %v", e.Outstanding(), got, berr)
+	}
+}

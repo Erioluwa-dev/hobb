@@ -330,7 +330,7 @@ func TestRunRequireLimitsNeverFallsBack(t *testing.T) {
 		args []string
 		says string
 	}{
-		"missing systemd":   {fakeBudget{err: fmt.Errorf("%w: no bus", scope.ErrNoManager), asks: "{asked}"}, nil, "no bus"},
+		"missing systemd":   {fakeBudget{err: fmt.Errorf("%w: no bus", scope.ErrNoManager)}, nil, "no bus"},
 		"left where it is":  {fakeBudget{err: fmt.Errorf("own unit: %w", scope.ErrLeft)}, nil, "own unit"},
 		"permission denied": {fakeBudget{err: errors.New("permission denied: busctl")}, nil, "permission denied"},
 		"a fault":           {fakeBudget{panics: true}, nil, "a fault in hobb"},
@@ -368,5 +368,24 @@ func TestRunRequireLimitsKeepsRefusalAndChildExit(t *testing.T) {
 		"--", "sh", "-c", `printf x >>"$1"; echo "$HOBB_CPUS $HOBB_MEMORY"; echo e >&2; exit 7`, "sh", file)
 	if ran, _ := os.ReadFile(file); code != 7 || string(ran) != "x" || out != "2 3221225472\n" || errs != "e\n" {
 		t.Errorf("allowed: exit %d, ran %q, out %q, said %q", code, ran, out, errs)
+	}
+}
+
+// In a sandbox a strict run still asks the watcher, and the relaunched process
+// keeps the strict flag so a watcher failure cannot become an unmanaged launch.
+func TestRunRequireLimitsStillAsksTheWatcher(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "ran")
+	var stdout, stderr bytes.Buffer
+	var became [][]string
+	f := &fakeBudget{err: fmt.Errorf("%w: no bus", scope.ErrNoManager), asks: "{asked}"}
+	code := runner{f, strings.NewReader(""), &stdout, &stderr, false, func(path string, args []string) error {
+		became = append(became, append([]string{path}, args...))
+		return errors.New("not in a test")
+	}}.run([]string{"--require-limits", "--mem", "1G", "--cpus", "2", "--wait", "5s", "--", "sh", "-c", `printf x >>"$1"`, "sh", file})
+	ran, _ := os.ReadFile(file)
+	if len(ran) != 0 || code != exitNoLimits || len(became) != 1 ||
+		!slices.Contains(became[0], "--require-limits") || !slices.Contains(became[0], scope.OutsideFlag) ||
+		!slices.Contains(became[0], "sh") {
+		t.Errorf("exit %d, ran %q, became %q, said %q", code, ran, became, stderr.String())
 	}
 }

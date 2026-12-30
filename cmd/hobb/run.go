@@ -118,12 +118,16 @@ func (r runner) run(args []string) int {
 	}
 	req.Label = label.From(strings.Join(started, " "))
 	job, err := r.start(req, *session, *outside)
-	if errors.Is(err, scope.ErrNoManager) && *outside == "" && !*require {
+	if errors.Is(err, scope.ErrNoManager) && *outside == "" {
 		// Probably in an agent's sandbox: ask the watcher, by what our command
 		// line says.
 		if asked, ok := r.Outside(r.request(req, *session)); ok {
 			if exe, xerr := os.Executable(); xerr == nil {
-				again := []string{"hobb", "run", scope.OutsideFlag, asked, "--wait", wait.String(), "--cpus", strconv.Itoa(*cpus), "--"}
+				again := []string{"hobb", "run", scope.OutsideFlag, asked, "--wait", wait.String(), "--cpus", strconv.Itoa(*cpus)}
+				if *require {
+					again = append(again, "--require-limits")
+				}
+				again = append(again, "--")
 				_ = r.become(exe, append(again, fs.Args()...))
 			}
 		}

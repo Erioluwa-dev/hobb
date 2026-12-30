@@ -94,9 +94,9 @@ func (e Entrance) Await(pid int32, asked string, wait time.Duration, waiting fun
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l) // an unreadable one lists nothing
 		}
-		if group, err := e.Cgroup(pid); err == nil && path.Base(group) == p.ID {
+		if group, err := e.Cgroup(pid); err == nil {
 			for _, g := range l.Grants {
-				if g.ID == p.ID {
+				if g.ID == p.ID && e.ownScope(g.Scope, g.ID, p.Session) && group == g.Scope {
 					return e.job(g), nil
 				}
 			}

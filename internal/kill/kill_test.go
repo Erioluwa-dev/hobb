@@ -65,6 +65,7 @@ type fakeKiller struct {
 	live    map[int32]int64
 	killed  []int32
 	killErr map[int32]error
+	onKill  func(pid int32)
 }
 
 func newKiller(groups ...model.Group) *fakeKiller {
@@ -90,6 +91,9 @@ func (k *fakeKiller) Kill(pid int32, created int64) error {
 	}
 	k.killed = append(k.killed, pid)
 	delete(k.live, pid)
+	if k.onKill != nil {
+		k.onKill(pid)
+	}
 	return nil
 }
 
@@ -379,6 +383,61 @@ func TestSweepKillsOnlyChildrenSpawnedDuringTheKill(t *testing.T) {
 	err = Sweep(Execute(plan, newKiller(g)), k, func() ([]model.ProcInfo, error) { return nil, listErr }, since)
 	if !errors.Is(err, listErr) {
 		t.Fatalf("a failed re-read must be reported, got %v", err)
+	}
+}
+
+func TestSweepSparesChildBornDuringParentKill(t *testing.T) {
+	cases := []struct {
+		name    string
+		created int64
+	}{
+		{"same millisecond as cutoff is ambiguous", 25_000},
+		{"born later during kill", 27_000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := group(model.Orphaned, wtA, time.Hour, proc(20, 1, 1))
+			plan, err := MakePlan([]model.Group{g}, Options{Target: ByPid, Pid: 20}, ctx())
+			if err != nil {
+				t.Fatal(err)
+			}
+			k := newKiller(g)
+			current := int64(25_000)
+			now := func() time.Time { return time.UnixMilli(current) }
+			var late []model.ProcInfo
+			spawned := false
+			k.onKill = func(pid int32) {
+				if pid != 20 || spawned {
+					return
+				}
+				spawned = true
+				// The old parent is dead; its pid is recycled and spawns a child
+				// before Kill returns.
+				current = tc.created
+				late = []model.ProcInfo{{Pid: 50, PPid: 20, Name: "worker.exe", Created: tc.created}}
+				k.live[50] = tc.created
+				current = 29_000
+			}
+			list := func() ([]model.ProcInfo, error) {
+				var out []model.ProcInfo
+				for _, p := range late {
+					if _, ok := k.live[p.Pid]; ok {
+						out = append(out, p)
+					}
+				}
+				return out, nil
+			}
+			out := Carry(plan, k, list, time.UnixMilli(24_000), filepath.Join(t.TempDir(), "kill.jsonl"), now)
+			if out.SweepErr != nil {
+				t.Fatal(out.SweepErr)
+			}
+			if !slices.Equal(k.killed, []int32{20}) {
+				t.Fatalf("killed %v, want only the snapshot parent; a child of a recycled pid must be spared", k.killed)
+			}
+			if _, ok := k.live[50]; !ok {
+				t.Fatal("child of the recycled parent pid was killed")
+			}
+		})
 	}
 }
 

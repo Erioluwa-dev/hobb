@@ -187,6 +187,8 @@ func blocked(g model.Group, ctx Context, bySession bool) string {
 	var reasons []string
 	if g.Owner == nil {
 		reasons = append(reasons, "unattributed: hobb cannot tell whose it is")
+	} else if g.Owner.Worktree == "" {
+		reasons = append(reasons, "unattributed: owner worktree is unknown, so hobb cannot tell whose it is")
 	} else if !bySession && ctx.CwdWorktree != "" && pathkey.Equal(g.Owner.Worktree, ctx.CwdWorktree) {
 		reasons = append(reasons, "owned by the worktree hobb is running in ("+ctx.CwdWorktree+")")
 	}
@@ -310,7 +312,7 @@ func killOrder(g model.Group) []model.Process {
 		d := 0
 		for cur := m; cur.Pid != g.Root && d < len(g.Members); d++ {
 			parent, ok := byPid[cur.PPid]
-			if !ok {
+			if !ok || cur.Created <= 0 || parent.Created <= 0 || parent.Created > cur.Created {
 				break
 			}
 			cur = parent

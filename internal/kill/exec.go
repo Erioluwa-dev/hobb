@@ -46,6 +46,9 @@ type Result struct {
 	Item    Item
 	Killed  []model.Process
 	Skipped []Skip
+	// killedAt is when each killed pid was signalled, so Sweep can bound a
+	// late child by its parent's actual death rather than the sweep's start.
+	killedAt map[int32]int64
 }
 
 // Execute kills every killable item in plan order. A pid is killed only if
@@ -54,13 +57,14 @@ type Result struct {
 func Execute(plan Plan, k Killer) []Result {
 	var out []Result
 	for _, it := range plan.Killable() {
-		r := Result{Item: it}
+		r := Result{Item: it, killedAt: map[int32]int64{}}
 		for _, p := range it.Order {
 			if reason := killOne(k, p.ProcInfo); reason != "" {
 				r.Skipped = append(r.Skipped, Skip{p.Pid, reason})
 				continue
 			}
 			r.Killed = append(r.Killed, p)
+			r.killedAt[p.Pid] = time.Now().UnixMilli()
 		}
 		out = append(out, r)
 	}
@@ -69,7 +73,10 @@ func Execute(plan Plan, k Killer) []Result {
 
 // killOne returns why p was not killed; "" when it was.
 func killOne(k Killer, p model.ProcInfo) string {
-	if p.Created == 0 {
+	if p.Pid <= 0 {
+		return "invalid pid in the snapshot, so identity is uncertain"
+	}
+	if p.Created <= 0 {
 		return "creation time was unreadable in the snapshot, so pid reuse cannot be ruled out"
 	}
 	err := k.Kill(p.Pid, p.Created)
@@ -99,13 +106,18 @@ const sweepRounds = 5
 func Sweep(results []Result, k Killer, list func() ([]model.ProcInfo, error), since time.Time) error {
 	type parent struct {
 		result   int
+		created  int64
 		killedAt int64
 	}
 	parents := map[int32]parent{}
 	cutoff := time.Now().UnixMilli()
 	for i, r := range results {
 		for _, p := range r.Killed {
-			parents[p.Pid] = parent{i, cutoff}
+			at := r.killedAt[p.Pid]
+			if at == 0 {
+				at = cutoff
+			}
+			parents[p.Pid] = parent{i, p.Created, at}
 		}
 	}
 	if len(parents) == 0 {
@@ -123,17 +135,29 @@ func Sweep(results []Result, k Killer, list func() ([]model.ProcInfo, error), si
 			if _, done := parents[p.Pid]; !ok || done || tried[p.Pid] {
 				continue
 			}
-			if p.Created < since.UnixMilli() || p.Created > par.killedAt {
+			r := &results[par.result]
+			if p.Created <= 0 {
+				tried[p.Pid] = true
+				r.Skipped = append(r.Skipped, Skip{p.Pid, "spawned after the plan; " + killOne(k, p)})
+				continue
+			}
+			// A child must be created after its parent and before that parent
+			// died; otherwise it belongs to an earlier or recycled pid.
+			if p.Created < since.UnixMilli() || p.Created < par.created || p.Created >= par.killedAt {
 				continue
 			}
 			tried[p.Pid] = true
 			found = true
-			r := &results[par.result]
 			reason := killOne(k, p)
 			switch reason {
 			case "":
+				at := time.Now().UnixMilli()
+				if r.killedAt == nil {
+					r.killedAt = map[int32]int64{}
+				}
+				r.killedAt[p.Pid] = at
 				r.Killed = append(r.Killed, model.Process{ProcInfo: p})
-				parents[p.Pid] = parent{par.result, time.Now().UnixMilli()}
+				parents[p.Pid] = parent{par.result, p.Created, at}
 			case "already gone":
 			default:
 				r.Skipped = append(r.Skipped, Skip{p.Pid, "spawned after the plan; " + reason})

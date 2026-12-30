@@ -89,7 +89,7 @@ type sighting struct {
 type linked struct {
 	size  int64
 	links uint32
-	in    map[int]*sighting
+	in    map[int]sighting
 }
 
 // Account totals files per worktree and for the project. A file is counted
@@ -97,28 +97,34 @@ type linked struct {
 // at it. It is unique to a worktree only when that worktree holds every one
 // of its links, because only then does deleting the worktree free it.
 func Account(worktrees int, files []File) ([]Usage, int64) {
+	return account(worktrees, files)
+}
+
+func account(worktrees int, lists ...[]File) ([]Usage, int64) {
 	per := make([]Usage, worktrees)
 	var project int64
 	groups := map[FileID]*linked{}
 	var order []FileID
-	for _, f := range files {
-		if f.Links <= 1 {
-			per[f.Worktree].add(f.Cat, f.Size, true)
-			project += f.Size
-			continue
-		}
-		g, ok := groups[f.ID]
-		if !ok {
-			g = &linked{size: f.Size, links: f.Links, in: map[int]*sighting{}}
-			groups[f.ID] = g
-			order = append(order, f.ID)
-		}
-		s, ok := g.in[f.Worktree]
-		if !ok {
-			s = &sighting{cat: f.Cat}
+	for _, files := range lists {
+		for _, f := range files {
+			if f.Links <= 1 {
+				per[f.Worktree].add(f.Cat, f.Size, true)
+				project += f.Size
+				continue
+			}
+			g, ok := groups[f.ID]
+			if !ok {
+				g = &linked{size: f.Size, links: f.Links, in: map[int]sighting{}}
+				groups[f.ID] = g
+				order = append(order, f.ID)
+			}
+			s, ok := g.in[f.Worktree]
+			if !ok {
+				s = sighting{cat: f.Cat}
+			}
+			s.count++
 			g.in[f.Worktree] = s
 		}
-		s.count++
 	}
 	for _, id := range order {
 		g := groups[id]

@@ -1,6 +1,7 @@
 package disk
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -305,5 +306,31 @@ func TestScanSeesLinkAddedInAnotherDirectory(t *testing.T) {
 	got, was := after.Worktrees[1].Usage, before.Worktrees[1].Usage
 	if got.Unique != was.Unique-70 || got.Shared != was.Shared+70 {
 		t.Fatalf("after %+v\nbefore %+v: b.ts must now be shared", got, was)
+	}
+}
+
+func TestScanAvoidsPerFileAllocationsOnUnix(t *testing.T) {
+	if !listingHasIdentity {
+		t.Skip("Windows needs an identity lookup per uncached file")
+	}
+	root := t.TempDir()
+	const dirs, perDir = 20, 25
+	for d := 0; d < dirs; d++ {
+		for n := 0; n < perDir; n++ {
+			write(t, filepath.Join(root, fmt.Sprintf("d%02d", d), fmt.Sprintf("f%02d", n)), 16)
+		}
+	}
+	files := dirs * perDir
+	p := Project{Root: root, Worktrees: []Worktree{{root, "main"}}}
+	opt := Options{Workers: 1}
+	var last Stats
+	allocs := testing.AllocsPerRun(5, func() {
+		_, last = Scan(p, opt)
+	})
+	if last.Files != files {
+		t.Fatalf("scanned %d files, want %d", last.Files, files)
+	}
+	if allocs >= 6.5*float64(files) {
+		t.Fatalf("scan of %d files averaged %.0f allocations, want fewer than 6.5 per file", files, allocs)
 	}
 }

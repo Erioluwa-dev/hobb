@@ -231,10 +231,11 @@ func migrateEntry(e *entry, now time.Time) {
 }
 
 func restartLongPending(e *entry, r Reading, now time.Time) {
-	long := !e.LastRead.IsZero() && r.rule.Hold > 0 && now.Sub(e.LastRead) > r.rule.Hold
-	if long && e.Sent == OK {
+	hold := max(r.rule.Hold, stepDownHold(r.rule))
+	long := !e.LastRead.IsZero() && hold > 0 && now.Sub(e.LastRead) > hold
+	if long {
 		e.WarnAt, e.CritAt, e.LowerAt, e.CalmAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}
-		e.Pending, e.PendedAt = OK, time.Time{}
+		e.Pending, e.PendedAt = OK, now
 	}
 	e.LastRead = now
 }

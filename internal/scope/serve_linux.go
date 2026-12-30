@@ -261,6 +261,9 @@ func (s *server) admit(a asker, q *queued) (err error) {
 		q.done = true // its place from before this watcher started
 		return nil
 	}
+	if slices.Contains(strings.Split(group, "/"), s.e.Slice) {
+		return fmt.Errorf("already in %s: %w", s.e.Slice, ErrLeft)
+	}
 	_, agent, _ := s.e.nearest(a.pid)
 	q.g, q.pl, err = s.e.prepare(a.pid, a.pid, p.ID, group, Request{Session: p.Session, Agent: agent, Label: label.From(p.Label), Memory: p.Memory, Max: p.Max, CPUs: p.CPUs, For: p.For})
 	return err

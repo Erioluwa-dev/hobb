@@ -58,7 +58,23 @@ func LoadInquiries(warn func(string)) inquiry.State {
 
 // Build groups a snapshot with the session and inquiry facts on disk.
 func Build(snap engine.Snapshot, git engine.Git, sessions []session.Session, now time.Time, warn func(string)) engine.Result {
-	res := engine.BuildWith(snap, git, session.NewIndex(sessions), inquiry.NewIndex(LoadInquiries(warn), now))
+	return build(snap, git, sessions, now, warn, nil)
+}
+
+// BuildForPort groups the listeners for port with the same attribution as Build.
+func BuildForPort(snap engine.Snapshot, git engine.Git, sessions []session.Session, now time.Time, warn func(string), port uint32) engine.Result {
+	return build(snap, git, sessions, now, warn, &port)
+}
+
+func build(snap engine.Snapshot, git engine.Git, sessions []session.Session, now time.Time, warn func(string), port *uint32) engine.Result {
+	index := session.NewIndex(sessions)
+	claims := inquiry.NewIndex(LoadInquiries(warn), now)
+	var res engine.Result
+	if port == nil {
+		res = engine.BuildWith(snap, git, index, claims)
+	} else {
+		res = engine.BuildForPort(snap, git, index, claims, *port)
+	}
 	applyEnvSessions(res.Groups, sessions, Alive(snap), activity.SessionIDs)
 	for _, w := range res.Warnings {
 		warn(w)

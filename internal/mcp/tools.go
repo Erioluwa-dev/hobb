@@ -195,10 +195,17 @@ type world struct {
 }
 
 func (s *Server) world() (world, error) {
+	return s.worldFiltered(nil)
+}
+
+func (s *Server) worldFiltered(port *uint32) (world, error) {
 	sessions := app.LoadSessions(s.d.Warn)
 	snap, err := s.d.Snapshot()
 	if err != nil {
 		return world{}, fmt.Errorf("cannot read the process table: %w", err)
+	}
+	if port != nil {
+		return world{snap, sessions, app.BuildForPort(snap, s.d.Git, sessions, s.d.Now(), s.d.Warn, *port)}, nil
 	}
 	return world{snap, sessions, app.Build(snap, s.d.Git, sessions, s.d.Now(), s.d.Warn)}, nil
 }
@@ -231,7 +238,8 @@ func (s *Server) port(raw json.RawMessage) toolResult {
 	if a.Port < 1 || a.Port > 65535 {
 		return fail(fmt.Sprintf("port must be 1 to 65535, not %d", a.Port))
 	}
-	w, err := s.world()
+	portNumber := uint32(a.Port)
+	w, err := s.worldFiltered(&portNumber)
 	if err != nil {
 		return fail(err.Error())
 	}

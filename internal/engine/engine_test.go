@@ -2,6 +2,7 @@ package engine
 
 import (
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -489,5 +490,27 @@ func TestDetachedIsVisibleByDefault(t *testing.T) {
 	g := model.Group{State: model.Detached}
 	if len(Visible([]model.Group{g}, false)) != 1 {
 		t.Fatal("detached portless group hidden by default")
+	}
+}
+
+func TestBuildForPortMatchesFullGroups(t *testing.T) {
+	s := &fakeSnap{}
+	s.add(10, 1, "bash", proj, "bash")
+	s.add(20, 10, "node", wtB, "node server", 3000)
+	s.add(21, 20, "node", wtB, "node worker", 3001)
+	s.add(30, 10, "node", wtA, "node server", 3000)
+	s.add(40, 10, "node", proj, "node other", 4000)
+	full := BuildWith(s, newGit(), nil, nil)
+	for _, port := range []uint32{3000, 3001, 4000, 9999} {
+		var want []model.Group
+		for _, g := range full.Groups {
+			if slices.Contains(g.Ports, port) {
+				want = append(want, g)
+			}
+		}
+		got := BuildForPort(s, newGit(), nil, nil, port)
+		if !reflect.DeepEqual(got.Groups, append([]model.Group{}, want...)) {
+			t.Fatalf("port %d: got %+v, want %+v", port, got.Groups, want)
+		}
 	}
 }

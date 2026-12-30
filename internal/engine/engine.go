@@ -120,6 +120,15 @@ func Build(snap Snapshot, git Git, sessions Sessions) Result {
 
 // BuildWith is Build plus agents' claims; claims may be nil.
 func BuildWith(snap Snapshot, git Git, sessions Sessions, claims Claims) Result {
+	return build(snap, git, sessions, claims, nil)
+}
+
+// BuildForPort groups only roots with a member listening on port.
+func BuildForPort(snap Snapshot, git Git, sessions Sessions, claims Claims, port uint32) Result {
+	return build(snap, git, sessions, claims, &port)
+}
+
+func build(snap Snapshot, git Git, sessions Sessions, claims Claims, port *uint32) Result {
 	b := &builder{
 		snap:     snap,
 		git:      git,
@@ -151,6 +160,18 @@ func BuildWith(snap Snapshot, git Git, sessions Sessions, claims Claims) Result 
 	}
 	groups := make([]model.Group, 0, len(byRoot))
 	for root, members := range byRoot {
+		if port != nil {
+			match := false
+			for _, member := range members {
+				if slices.Contains(b.ports[member], *port) {
+					match = true
+					break
+				}
+			}
+			if !match {
+				continue
+			}
+		}
 		groups = append(groups, b.group(root, members))
 	}
 	b.attachSessions(groups)

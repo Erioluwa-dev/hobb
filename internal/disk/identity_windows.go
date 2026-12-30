@@ -32,6 +32,13 @@ func identify(path string) (FileID, uint32, error) {
 	return id, d.NumberOfLinks, nil
 }
 
+// identifyInfo reports ok false: Win32FileAttributeData from a directory
+// listing has no file index or link count, so identify(path) must open the
+// file by handle.
+func identifyInfo(fs.FileInfo) (FileID, uint32, bool) {
+	return FileID{}, 0, false
+}
+
 // extendedPath adds the \\?\ prefix CreateFile needs past MAX_PATH, which deep
 // node_modules trees routinely exceed.
 func extendedPath(path string) string {

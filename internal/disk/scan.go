@@ -322,6 +322,10 @@ func (w *walker) dir(d pending) []pending {
 			continue
 		}
 		w.lookups++
+		if id, links, ok := identifyInfo(info); ok {
+			r.f.ID, r.f.Links = id, links
+			continue
+		}
 		w.jobs <- job{path: abs, r: r}
 	}
 	return subdirs

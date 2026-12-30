@@ -133,22 +133,23 @@ def create_exclusive_marker(path, data):
     parent = os.path.dirname(path)
     if parent:
         os.makedirs(parent, exist_ok=True)
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError as e:
-        raise ChildError(f"exclusive marker already exists: {path}") from e
+    directory = parent or "."
+    fd, tmp = tempfile.mkstemp(prefix=".marker-", suffix=".tmp", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, sort_keys=True)
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
-    except BaseException:
         try:
-            os.unlink(path)
+            os.link(tmp, path)
+        except FileExistsError as e:
+            raise ChildError(f"exclusive marker already exists: {path}") from e
+    finally:
+        try:
+            os.unlink(tmp)
         except OSError:
             pass
-        raise
 
 
 def proc_start_ticks(pid):
@@ -502,10 +503,10 @@ class Soak:
                             f"start {r.index} ({r.session}) was due to be interrupted, but ended before its marker appeared "
                             f"(exit {r.returncode}); log: {log_tail(r.log_path)}")
                     interrupted += 1
-                    if r.returncode == 0:
+                    if r.returncode not in (-signal.SIGINT, 130):
                         raise SoakError(
-                            f"interrupted launcher for start {r.index} ({r.session}) exited 0; "
-                            "expected SIGINT to stop it before its short sleep ended")
+                            f"interrupted launcher for start {r.index} ({r.session}) exited {r.returncode}; "
+                            "expected SIGINT (-2) or 130")
                 elif r.returncode != 0:
                     raise SoakError(
                         f"launcher for start {r.index} ({r.session}) failed with exit {r.returncode}; "

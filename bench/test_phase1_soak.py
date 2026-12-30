@@ -5,9 +5,11 @@ Nothing here talks to systemd or starts a real hobb job.
 """
 import json
 import os
+import signal
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import phase1_soak as soak
@@ -72,6 +74,62 @@ class ChildBehaviours(unittest.TestCase):
         with open(path) as f:
             self.assertEqual(json.load(f), {"session": "agent-001"})
 
+    def test_marker_is_not_visible_at_final_path_during_fsync(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        path = os.path.join(td.name, "marker.json")
+        real_fsync = os.fsync
+        seen = []
+
+        def spy(fd):
+            seen.append(os.path.exists(path))
+            return real_fsync(fd)
+
+        with mock.patch.object(soak.os, "fsync", side_effect=spy):
+            soak.create_exclusive_marker(path, {"session": "agent-001"})
+        self.assertEqual(seen, [False])
+        self.assertEqual(soak.read_marker(path), {"session": "agent-001"})
+
+    def test_interruption_during_fsync_leaves_no_marker_or_temp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        path = os.path.join(td.name, "marker.json")
+
+        def interrupt(fd):
+            raise KeyboardInterrupt
+
+        with mock.patch.object(soak.os, "fsync", side_effect=interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                soak.create_exclusive_marker(path, {"session": "agent-001"})
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(os.listdir(td.name), [])
+
+    def test_interruption_after_publication_keeps_marker(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        path = os.path.join(td.name, "marker.json")
+        real_link = os.link
+
+        def link_then_interrupt(src, dst, *args, **kwargs):
+            real_link(src, dst, *args, **kwargs)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(soak.os, "link", side_effect=link_then_interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                soak.create_exclusive_marker(path, {"session": "agent-001"})
+        self.assertEqual(soak.read_marker(path), {"session": "agent-001"})
+        self.assertEqual(os.listdir(td.name), ["marker.json"])
+
+    def test_duplicate_does_not_overwrite_or_leave_temp_files(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        path = os.path.join(td.name, "marker.json")
+        soak.create_exclusive_marker(path, {"session": "first"})
+        with self.assertRaises(soak.ChildError):
+            soak.create_exclusive_marker(path, {"session": "second"})
+        self.assertEqual(soak.read_marker(path), {"session": "first"})
+        self.assertEqual(os.listdir(td.name), ["marker.json"])
+
     def test_touch_memory_commits_every_page_in_range(self):
         size = 16 * 4096
         buf = soak.touch_memory(size)
@@ -102,6 +160,55 @@ class LaunchPlan(unittest.TestCase):
 
     def test_child_and_sentinel_sources_compile(self):
         compile(soak.SENTINEL_CODE, "sentinel", "exec")
+
+
+class FakeLauncher:
+    def __init__(self, returncode):
+        self.returncode = returncode
+        self.polls = 0
+        self.signals = []
+
+    def poll(self):
+        self.polls += 1
+        return None if self.polls == 1 else self.returncode
+
+    def send_signal(self, signum):
+        self.signals.append(signum)
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+class InterruptedExitCodes(unittest.TestCase):
+    def run_interrupted(self, returncode):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        s = soak.Soak("hobb", td.name, {})
+        marker = s.markers / f"{20:06d}-agent-001.json"
+        soak.create_exclusive_marker(str(marker), {
+            "session": "agent-001",
+            "memory_max": soak.MEM_BYTES,
+            "cpu_weight": soak.CPU_WEIGHT,
+            "touched_bytes": soak.TOUCH_BYTES,
+            "pid": 999999,
+            "start_ticks": 1,
+        })
+        fake = FakeLauncher(returncode)
+        with mock.patch.object(soak.subprocess, "Popen", return_value=fake):
+            interrupted, _ = s.run_batch(20, ("agent-001",), sys.executable, "script")
+        self.assertEqual(fake.signals, [signal.SIGINT])
+        return interrupted
+
+    def test_accepts_sigint_or_130_for_interrupted_start(self):
+        for rc in (-signal.SIGINT, 130):
+            with self.subTest(returncode=rc):
+                self.assertEqual(self.run_interrupted(rc), 1)
+
+    def test_rejects_other_interrupted_exits(self):
+        for rc in (0, 1, -signal.SIGTERM, 137):
+            with self.subTest(returncode=rc):
+                with self.assertRaises(soak.SoakError):
+                    self.run_interrupted(rc)
 
 
 class StaleReservations(unittest.TestCase):

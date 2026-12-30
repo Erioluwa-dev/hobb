@@ -206,6 +206,15 @@ func TestCodexHelpersAndJobs(t *testing.T) {
 			t.Fatalf("%+v", s)
 		}
 	})
+	t.Run("early tool call with thread marker before session is known", func(t *testing.T) {
+		w := newWorld()
+		w.codex(100, 1, 5*time.Hour)
+		w.add(120, 100, "bash").Env = EnvIDs{Codex: idA, CodexTool: true}
+		s := w.session(t, "")
+		if len(s.Jobs) != 1 || s.Jobs[0].Pid != 120 {
+			t.Fatalf("%+v", s)
+		}
+	})
 	t.Run("late worker under early helper is work", func(t *testing.T) {
 		w := newWorld()
 		w.codex(100, 1, 5*time.Hour, idA)

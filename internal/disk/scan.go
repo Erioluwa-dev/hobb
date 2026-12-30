@@ -100,7 +100,8 @@ func branchLabel(e gitinfo.WorktreeEntry) string {
 }
 
 type Options struct {
-	// CacheDir holds the identity caches; empty disables caching.
+	// CacheDir holds the identity caches; empty disables caching. Unix never
+	// caches, because its directory listings already carry identities.
 	CacheDir string
 	Workers  int
 	Warn     func(string)
@@ -165,20 +166,23 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 	jobs := make(chan job, 4096)
 	var idErrs atomic.Int64
 	var pool sync.WaitGroup
-	for range workers {
-		pool.Go(func() {
-			for j := range jobs {
-				id, links, err := identify(j.path)
-				if err != nil {
-					if idErrs.Add(1) <= maxIdentityWarnings {
-						warn(fmt.Sprintf("%v (counted as unlinked)", err))
+	// Workers start with the first file that needs a lookup of its own.
+	startWorkers := sync.OnceFunc(func() {
+		for range workers {
+			pool.Go(func() {
+				for j := range jobs {
+					id, links, err := identify(j.path)
+					if err != nil {
+						if idErrs.Add(1) <= maxIdentityWarnings {
+							warn(fmt.Sprintf("%v (counted as unlinked)", err))
+						}
+						continue
 					}
-					continue
+					j.r.f.ID, j.r.f.Links = id, links
 				}
-				j.r.f.ID, j.r.f.Links = id, links
-			}
-		})
-	}
+			})
+		}
+	})
 
 	others := map[string]bool{}
 	for _, wt := range p.Worktrees {
@@ -187,9 +191,9 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 	walkers := make([]*walker, len(p.Worktrees))
 	var wg sync.WaitGroup
 	for i, wt := range p.Worktrees {
-		w := &walker{idx: i, root: wt.Path, others: others, jobs: jobs, warn: warn, mtimes: map[string]int64{}}
+		w := &walker{idx: i, root: wt.Path, others: others, jobs: jobs, startWorkers: startWorkers, warn: warn, mtimes: map[string]int64{}}
 		walkers[i] = w
-		if opt.CacheDir != "" {
+		if opt.CacheDir != "" && !listingHasIdentity {
 			w.cachePath = cacheFile(opt.CacheDir, wt.Path)
 			c, err := loadCache(w.cachePath, wt.Path)
 			if err != nil {
@@ -233,13 +237,15 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 }
 
 type walker struct {
-	idx       int
-	root      string
-	others    map[string]bool
-	jobs      chan<- job
-	warn      func(string)
-	cachePath string
-	old       identCache
+	idx    int
+	root   string
+	others map[string]bool
+	jobs   chan<- job
+	// startWorkers must run before a send on jobs.
+	startWorkers func()
+	warn         func(string)
+	cachePath    string
+	old          identCache
 	// mtimes holds directories listed completely; only those are cacheable.
 	mtimes  map[string]int64
 	recs    []*rec
@@ -326,6 +332,7 @@ func (w *walker) dir(d pending) []pending {
 			r.f.ID, r.f.Links = id, links
 			continue
 		}
+		w.startWorkers()
 		w.jobs <- job{path: abs, r: r}
 	}
 	return subdirs

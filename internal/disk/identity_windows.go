@@ -32,6 +32,9 @@ func identify(path string) (FileID, uint32, error) {
 	return id, d.NumberOfLinks, nil
 }
 
+// listingHasIdentity is false, so identities are cached between scans.
+const listingHasIdentity = false
+
 // identifyInfo reports ok false: Win32FileAttributeData from a directory
 // listing has no file index or link count, so identify(path) must open the
 // file by handle.

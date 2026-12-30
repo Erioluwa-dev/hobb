@@ -200,7 +200,15 @@ func TestScanUnreadableDirIsWarningAndSkipped(t *testing.T) {
 	}
 }
 
+func windowsCacheOnly(t *testing.T) {
+	t.Helper()
+	if listingHasIdentity {
+		t.Skip("only Windows caches identities")
+	}
+}
+
 func TestScanCacheHitAndStaleDirectory(t *testing.T) {
+	windowsCacheOnly(t)
 	tr := newTree(t)
 	cache := t.TempDir()
 	first, s1, _ := scan(t, tr.project, cache)
@@ -242,6 +250,7 @@ func TestScanCacheHitAndStaleDirectory(t *testing.T) {
 }
 
 func TestScanCorruptCacheIsIgnoredAndRewritten(t *testing.T) {
+	windowsCacheOnly(t)
 	tr := newTree(t)
 	cache := t.TempDir()
 	for _, wt := range tr.project.Worktrees {
@@ -276,5 +285,25 @@ func TestHuman(t *testing.T) {
 		if got := Human(b); got != want {
 			t.Errorf("Human(%d) = %q, want %q", b, got, want)
 		}
+	}
+}
+
+// A link made elsewhere leaves the file's directory mtime alone, so a cached
+// link count would still call the file unique.
+func TestScanSeesLinkAddedInAnotherDirectory(t *testing.T) {
+	if !listingHasIdentity {
+		t.Skip("the Windows identity cache only notices changes to the file's own directory")
+	}
+	tr := newTree(t)
+	cache := t.TempDir()
+	before, _, _ := scan(t, tr.project, cache)
+	link(t, filepath.Join(tr.linked, "b.ts"), filepath.Join(tr.outside, "b.ts"))
+	after, _, warns := scan(t, tr.project, cache)
+	if len(warns) != 0 {
+		t.Fatalf("warnings %v", warns)
+	}
+	got, was := after.Worktrees[1].Usage, before.Worktrees[1].Usage
+	if got.Unique != was.Unique-70 || got.Shared != was.Shared+70 {
+		t.Fatalf("after %+v\nbefore %+v: b.ts must now be shared", got, was)
 	}
 }

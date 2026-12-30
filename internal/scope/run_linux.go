@@ -70,7 +70,7 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 		for _, g := range l.Grants {
 			if !g.Enter && e.ownScope(g.Scope, g.ID, g.Session) && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
 				if r.Strict {
-					if err := nestedLimits(g, r); err != nil {
+					if err := e.nestedLimits(g, r); err != nil {
 						return Job{}, err
 					}
 				}
@@ -120,16 +120,30 @@ func (e Entrance) prepare(pid, below int32, id, group string, r Request) (Grant,
 	if !alive {
 		return Grant{}, place{}, fmt.Errorf("no process %d", pid)
 	}
-	g := Grant{ID: id, Session: r.Session, Agent: r.Agent, Label: r.Label, Memory: r.Memory, Sized: r.Memory > 0, Cap: r.Memory,
+	g := Grant{ID: id, Session: r.Session, Agent: r.Agent, Label: r.Label, Sized: r.Memory > 0,
 		CPUs: r.CPUs, Pid: pid, Start: start, Boot: e.Boot(), At: e.Now(), For: r.For}
-	if !g.Sized {
+	g.Memory, g.Cap = e.limits(r, pl.max)
+	return g, pl, nil
+}
+
+func (e Entrance) limits(r Request, plMax uint64) (memory, cap uint64) {
+	if r.Memory > 0 {
+		memory = r.Memory
+	} else {
 		// A guess must never kill a job: it is held, but is not the cap.
-		g.Memory, g.Cap = min(e.MinRoom, pl.max), ScopeMax(pl.max)
+		memory = min(e.MinRoom, plMax)
+		if r.Strict && r.Max > 0 {
+			memory = min(memory, r.Max)
+		}
+	}
+	cap = memory
+	if r.Memory == 0 {
+		cap = ScopeMax(plMax)
 	}
 	if r.Max > 0 {
-		g.Cap = max(g.Memory, min(r.Max, pl.max))
+		cap = max(memory, min(r.Max, plMax))
 	}
-	return g, pl, nil
+	return memory, cap
 }
 
 // land moves the process of a grant just given into its scope.
@@ -145,21 +159,23 @@ func (e Entrance) job(g Grant) Job { return Job{Grant: g, dir: filepath.Join(e.C
 
 // nestedLimits rejects a nested run that asks for limits other than the ones
 // its existing scope already holds. A nested run cannot change them.
-func nestedLimits(g Grant, r Request) error {
+func (e Entrance) nestedLimits(g Grant, r Request) error {
 	wantCap := uint64(0)
 	ok := r.CPUs == g.CPUs
 	switch {
 	case r.Memory == 0 && r.Max == 0:
 		// No memory limit was asked for.
-	case r.Memory == 0:
-		wantCap = max(g.Memory, r.Max)
-		ok = ok && g.Cap == wantCap
 	default:
-		wantCap = r.Memory
-		if r.Max > 0 {
-			wantCap = max(r.Memory, r.Max)
+		plMax := uint64(math.MaxUint64)
+		if pl, err := e.place(); err == nil {
+			plMax = pl.max
 		}
-		ok = ok && r.Memory == g.Memory && g.Cap == wantCap
+		_, wantCap = e.limits(r, plMax)
+		if r.Memory == 0 {
+			ok = ok && g.Cap == wantCap
+		} else {
+			ok = ok && r.Memory == g.Memory && g.Cap == wantCap
+		}
 	}
 	if ok {
 		return nil

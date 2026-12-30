@@ -19,3 +19,15 @@ func privateBytes(p *process.Process) uint64 {
 	}
 	return m.VMS
 }
+
+func scan() ([]*process.Process, []model.ProcInfo, error) {
+	procs, err := process.Processes()
+	if err != nil {
+		return nil, nil, err
+	}
+	infos := make([]model.ProcInfo, 0, len(procs))
+	for _, p := range procs {
+		infos = append(infos, info(p))
+	}
+	return procs, infos, nil
+}

@@ -18,8 +18,8 @@ type Snapshot struct {
 	At        time.Time `json:"at"`
 	Memory    uint64    `json:"memory_free_bytes"`
 	Total     uint64    `json:"memory_total_bytes"`
-	Cores     int       `json:"cpus"`
-	CPUs      int       `json:"cpus_free"`
+	Cores     int       `json:"cpus_free"`
+	CPUs      int       `json:"cpus"`
 	Waiting   int       `json:"waiting"`
 	GPUFree   *uint64   `json:"gpu_free_bytes"`
 	DiskRead  *uint64   `json:"disk_read_bytes_per_sec"`
@@ -58,14 +58,14 @@ func Choose(in []Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (
 		if s.Waiting != 0 {
 			continue
 		}
-		if s.Memory < memory || s.CPUs < cpus {
+		if s.Memory < memory || s.Cores < cpus {
 			continue
 		}
 		if gpu > 0 && (s.GPUFree == nil || *s.GPUFree < gpu) {
 			continue
 		}
 		remMem := s.Memory - memory
-		remCPU := s.CPUs - cpus
+		remCPU := s.Cores - cpus
 		if !found || remMem > bestMem || (remMem == bestMem && (remCPU > bestCPU || (remCPU == bestCPU && s.Host < best))) {
 			best, bestMem, bestCPU, found = s.Host, remMem, remCPU, true
 		}
@@ -92,10 +92,10 @@ func validate(s Snapshot, now time.Time) error {
 	if s.Memory > s.Total {
 		return errors.New("free memory exceeds total memory")
 	}
-	if s.Cores <= 0 {
+	if s.CPUs <= 0 {
 		return errors.New("total cpus must be positive")
 	}
-	if s.CPUs < 0 || s.CPUs > s.Cores {
+	if s.Cores < 0 || s.Cores > s.CPUs {
 		return errors.New("free cpus outside 0..total cpus")
 	}
 	if s.Waiting < 0 {

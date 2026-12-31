@@ -9,7 +9,7 @@ import (
 
 var testNow = time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
 
-func snap(host string, mem, total uint64, cpus, cores, waiting int) Snapshot {
+func snap(host string, mem, total uint64, cores, cpus, waiting int) Snapshot {
 	return Snapshot{
 		Host:    host,
 		At:      testNow,
@@ -29,8 +29,8 @@ func TestSnapshotJSONTags(t *testing.T) {
 		At:        testNow,
 		Memory:    123,
 		Total:     456,
-		Cores:     8,
-		CPUs:      6,
+		Cores:     6,
+		CPUs:      8,
 		Waiting:   2,
 		GPUFree:   gpuPtr(789),
 		DiskRead:  gpuPtr(11),
@@ -153,9 +153,9 @@ func TestChooseRejectsMalformedSnapshots(t *testing.T) {
 		"zero_at":          {Host: "node", At: time.Time{}, Memory: 100, Total: 200, Cores: 4, CPUs: 4},
 		"zero_total":       snap("node", 0, 0, 0, 0, 0),
 		"memory_gt_total":  snap("node", 201, 200, 4, 4, 0),
-		"zero_cores":       snap("node", 100, 200, 0, 0, 0),
+		"zero_cpus":        snap("node", 100, 200, 0, 0, 0),
 		"negative_cpus":    snap("node", 100, 200, -1, 4, 0),
-		"cpus_gt_cores":    snap("node", 100, 200, 5, 4, 0),
+		"cores_gt_cpus":    snap("node", 100, 200, 5, 4, 0),
 		"negative_waiting": snap("node", 100, 200, 4, 4, -1),
 	}
 	for name, s := range cases {
@@ -348,5 +348,27 @@ func TestChooseSkipsStaleWhenRanking(t *testing.T) {
 	got, err := Choose([]Snapshot{stale, fresh}, testNow, 100, 1, 0)
 	if err != nil || got != "fresh" {
 		t.Fatalf("got %q err %v, want fresh", got, err)
+	}
+}
+
+func TestChooseExplicitJSONFreeCPUsDoNotSatisfyRequest(t *testing.T) {
+	raw := []byte(`[{"host":"node","at":"2026-12-31T12:00:00Z","memory_free_bytes":100,"memory_total_bytes":200,"cpus_free":2,"cpus":8,"waiting":0,"gpu_free_bytes":null,"disk_read_bytes_per_sec":null,"disk_write_bytes_per_sec":null}]`)
+	var in []Snapshot
+	if err := json.Unmarshal(raw, &in); err != nil {
+		t.Fatal(err)
+	}
+	if in[0].Cores != 2 || in[0].CPUs != 8 {
+		t.Fatalf("decoded Cores=%d CPUs=%d, want free 2 total 8", in[0].Cores, in[0].CPUs)
+	}
+	got, err := Choose(in, testNow, 1, 3, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got != "" {
+		t.Fatalf("got %q, want no host because only 2 cpus are free", got)
+	}
+	got, err = Choose(in, testNow, 1, 2, 0)
+	if err != nil || got != "node" {
+		t.Fatalf("got %q err %v, want node for 2 cpus", got, err)
 	}
 }

@@ -2,6 +2,21 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+## 2026-12-31 | Interrupting a job during a marker write
+
+The first 24-hour attempt stopped at start 240. The test read a marker
+while the child was still flushing it to disk. The test sent SIGINT, and
+the interrupted writer removed the marker. We reproduced that sequence
+locally. The missing file did not prove that the job had failed to start.
+
+Commit `6c110ba` writes to a temporary file and closes it before publishing
+the marker with an exclusive hard link. A second writer cannot overwrite it.
+The test now checks the interrupted process's exit status as well.
+
+We restarted the 24-hour test on a fresh two-core Daytona sandbox with
+4 GiB of RAM and real systemd. The pilot and the aborted attempt do not
+count toward the new run.
+
 ## 2026-12-30 | Phase 1 strict limits and replay results
 
 This entry documents the optional

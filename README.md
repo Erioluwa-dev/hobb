@@ -56,10 +56,15 @@ hobb estimate --json --cache warm -- go test -count=1 .
 `--cache` is the cache state you choose for the run: `unknown`, `cold` or `warm`.
 Each is kept separately, and none falls back to another. `--learn` records the
 run's peak memory and CPU time after it ends, including failed runs, but only
-when hobb ran it in its own memory scope. `hobb estimate` prints the observed
-range and a suggested reserve, or why it cannot. A suggestion needs five
-successful, measured, uncapped runs, and is refused after a recent capped run
-or when the peak varies too widely.
+when hobb ran it in its own memory scope. Learning currently needs Linux, a
+reachable systemd manager and the kernel's `memory.peak` file; elsewhere a run
+records nothing. That `peak` includes page cache, so it is not a working-set
+figure. The stored key is an unsalted hash of the directory and command: anyone
+who can read the state folder can confirm a guessed directory by hashing it,
+and path aliases such as symlinks get different keys and split the history.
+`hobb estimate` prints the observed range and a suggested reserve, or why it
+cannot. A suggestion needs five successful, measured, uncapped runs, and is
+refused after a recent capped run or when the peak varies too widely.
 
 The estimate is advisory. It never sets `--mem` or `--max`; copy its reserve
 into `--mem` yourself, but `--mem` also caps the job unless you set a higher

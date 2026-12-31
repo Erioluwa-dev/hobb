@@ -90,6 +90,11 @@ one sample when the job ends, including a failed job. `--require-limits` makes
 hobb refuse to start (exit 69) if it cannot apply and verify the limits. A run
 that hobb could not cap, or that reuses an outer scope, is not recorded.
 
+Learning currently requires Linux, a reachable systemd manager and the
+kernel's cgroup v2 `memory.peak` file. On other systems or without the manager,
+`--learn` records nothing and `hobb estimate` only reads whatever samples
+already exist.
+
 ### Grouping and the cache state
 
 - The key is a hash of three things: the absolute cleaned working directory,
@@ -109,6 +114,12 @@ that hobb could not cap, or that reuses an outer scope, is not recorded.
   is allowed only with `--learn`, and must match between the run and the
   estimate. Hobb does not infer it, and one state never reads another state's
   samples.
+- That hash is an unsalted SHA-256 of the cleaned directory, command type
+  and cache state. Anyone who can read the `estimate` folder can hash a guessed
+  directory to confirm it was used; the hash hides nothing from them.
+- The directory is made absolute and cleaned, not resolved through symlinks.
+  Path aliases such as a symlink, bind mount or different mount path therefore
+  produce different keys and split one directory's history.
 
 ### What a sample holds
 
@@ -117,7 +128,11 @@ Each sample is one JSON line with these fields: `peak`, `reserved`, `cap`,
 only: no command text, arguments, paths, environment or session ids.
 
 - `peak`, `reserved` and `cap` are byte counts. `peak` is the job's memory
-  high-water mark from the kernel's cgroup `memory.peak`. `reserved` is the
+  high-water mark from the kernel's cgroup `memory.peak`. `memory.peak`
+  includes page cache, so `peak` is not a working-set figure: unlike hobb's
+  own hints, which use `memory.current` without file cache,
+  a run that only read cached files can still show a high `peak`.
+  `reserved` is the
   memory kept by `--mem`. `cap` is the job's kill limit, from `--mem`, `--max`
   or the default cap.
 - `cpu` is the command's CPU time, user plus system, including work of children

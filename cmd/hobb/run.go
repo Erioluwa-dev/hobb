@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Erioluwa-dev/hobb/internal/estimate"
 	"github.com/Erioluwa-dev/hobb/internal/heavy"
 	"github.com/Erioluwa-dev/hobb/internal/label"
 	"github.com/Erioluwa-dev/hobb/internal/platform"
@@ -55,6 +56,12 @@ type runner struct {
 	become func(path string, args []string) error
 }
 
+// learned is what an opt-in --learn run records once its command ends.
+type learned struct {
+	args  []string
+	cache string
+}
+
 func runJobCmd(args []string, stdout, stderr io.Writer) int {
 	return runner{scope.New(), os.Stdin, stdout, stderr, platform.StdinIsTerminal(), become}.run(args)
 }
@@ -70,11 +77,15 @@ func (r runner) run(args []string) int {
 	expect := fs.Duration("for", 0, "how long it will take, as a hint to others")
 	wait := fs.Duration("wait", runWait, "how long to wait for room")
 	require := fs.Bool("require-limits", false, "refuse to run unless hobb can apply and verify the resource limits")
+	learnFlag := fs.Bool("learn", false, "record this measured run to learn future memory estimates")
+	cache := fs.String("cache", "unknown", "cache state for --learn: unknown, cold or warm")
 	session := fs.String("session", "", "who asks; default: found by itself")
 	outside := fs.String(scope.OutsideFlag[2:], "", "used by hobb itself")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	cacheGiven := false
+	fs.Visit(func(f *flag.Flag) { cacheGiven = cacheGiven || f.Name == "cache" })
 	usageErr := func(format string, a ...any) int {
 		fmt.Fprintf(r.stderr, "hobb run: "+format+"\n", a...)
 		return 2
@@ -103,6 +114,10 @@ func (r runner) run(args []string) int {
 		return usageErr("--cpus is at least 1, and --wait and --for are not negative")
 	case *session != "" && !scope.Valid(*session):
 		return usageErr("--session takes 8 to 64 letters, digits and dashes")
+	case !*learnFlag && cacheGiven:
+		return usageErr("--cache only goes with --learn")
+	case *cache != "unknown" && *cache != "cold" && *cache != "warm":
+		return usageErr("--cache is unknown, cold or warm")
 	}
 	// Before the wait: a command that is not there needs no room.
 	path, err := exec.LookPath(fs.Arg(0))
@@ -130,6 +145,12 @@ func (r runner) run(args []string) int {
 						again = append(again, "--max", *most)
 					}
 					again = append(again, "--require-limits")
+				}
+				if *learnFlag {
+					again = append(again, "--learn")
+					if cacheGiven {
+						again = append(again, "--cache", *cache)
+					}
 				}
 				again = append(again, "--")
 				_ = r.become(exe, append(again, fs.Args()...))
@@ -176,7 +197,11 @@ func (r runner) run(args []string) int {
 	if err == nil {
 		cmd.Env = append(os.Environ(), fmt.Sprintf("HOBB_CPUS=%d", job.CPUs), fmt.Sprintf("HOBB_MEMORY=%d", job.Memory))
 	}
-	return r.child(cmd, job, err == nil && !job.Nested)
+	var learn *learned
+	if *learnFlag {
+		learn = &learned{args: fs.Args(), cache: *cache}
+	}
+	return r.child(cmd, job, err == nil && !job.Nested, learn)
 }
 
 func (r runner) request(req scope.Request, session string) scope.Request {
@@ -214,7 +239,7 @@ func (r runner) start(req scope.Request, session, outside string) (job scope.Job
 }
 
 // child runs cmd to its end, passes signals on and answers with its exit code.
-func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool) int {
+func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool, learn *learned) int {
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 	defer signal.Stop(signals)
@@ -251,12 +276,16 @@ func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool) int {
 	err := cmd.Wait()
 	close(done)
 	if measured {
-		if cmd.ProcessState == nil || !cmd.ProcessState.Success() {
+		success := cmd.ProcessState != nil && cmd.ProcessState.Success()
+		if !success {
 			r.Failed(job)
 		}
 		var worked time.Duration
 		if st := cmd.ProcessState; st != nil {
 			worked = st.UserTime() + st.SystemTime()
+		}
+		if learn != nil {
+			r.recordLearning(job, *learn, began, worked, success)
 		}
 		if h := hint(job, peak.Load(), job.Killed(), time.Since(began), worked); h != "" {
 			fmt.Fprintln(r.stderr, h)
@@ -270,6 +299,39 @@ func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool) int {
 		}
 	}
 	return exitCode(cmd, err)
+}
+
+// recordLearning stores one measured run from a budgeted, non-nested launch.
+// An error here is only warned about and never changes the child's status.
+func (r runner) recordLearning(job scope.Job, l learned, began time.Time, worked time.Duration, success bool) {
+	say := func(err error) { fmt.Fprintf(r.stderr, "hobb: this run was not recorded for learning: %v\n", err) }
+	dir, err := os.Getwd()
+	if err != nil {
+		say(err)
+		return
+	}
+	key, err := estimate.Key(dir, l.args, l.cache)
+	if err != nil {
+		say(err)
+		return
+	}
+	peak, err := job.Peak()
+	if err != nil {
+		say(err)
+		return
+	}
+	s := estimate.Sample{
+		Peak:     peak,
+		Reserved: job.Memory,
+		Cap:      job.Cap,
+		CPU:      worked,
+		Elapsed:  time.Since(began),
+		Success:  success,
+		Capped:   job.Killed() > 0,
+	}
+	if err := estimate.Record(key, s); err != nil {
+		say(err)
+	}
 }
 
 func exitCode(cmd *exec.Cmd, err error) int {

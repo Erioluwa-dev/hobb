@@ -139,14 +139,15 @@ func (r runner) run(args []string) int {
 		}
 		return 127
 	}
-	if *auto {
+	// The watcher already has the reservation in the original request.
+	if *auto && *outside == "" {
 		if code := r.applyAuto(&req, *cache, fs.Args()); code != 0 {
 			return code
 		}
 	}
 	strictNote := "--require-limits"
 	if *auto {
-		strictNote = "--auto requires --require-limits"
+		strictNote = "--auto implies --require-limits"
 	}
 	started := heavy.Program(fs.Args())
 	if len(started) == 0 {

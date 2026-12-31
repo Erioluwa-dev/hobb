@@ -61,7 +61,7 @@ type Entrance struct {
 func New() Entrance {
 	return Entrance{
 		Slice: Slice, Systemd: Busctl(os.Geteuid() != 0, runBusctl), CgroupRoot: "/sys/fs/cgroup",
-		Cgroup: cgroupOf, Memory: health.Memory, Processes: processTable, Sessions: activity.SessionIDs,
+		Cgroup: cgroupOf, Memory: health.Memory, Sessions: activity.SessionIDs,
 		Born: born, Boot: bootID, CPUs: runtime.NumCPU(),
 		Now: time.Now, Sleep: time.Sleep, MinAvailable: minAvailable, MinRoom: minRoom,
 	}
@@ -191,7 +191,7 @@ func (e Entrance) movable(pid int32) error {
 	if slices.Contains(strings.Split(group, "/"), e.Slice) {
 		return fmt.Errorf("already in %s: %w", e.Slice, ErrLeft)
 	}
-	snap, err := e.Processes()
+	snap, err := e.snapshot(0)
 	if err != nil {
 		return err
 	}
@@ -306,7 +306,16 @@ func cgroupOf(pid int32) (string, error) {
 // details of every process but the few on the way up.
 type table []model.ProcInfo
 
-func processTable() (Snapshot, error) {
+// A zero PID requests the complete table for detached and service jobs.
+func (e Entrance) snapshot(pid int32) (Snapshot, error) {
+	if e.Processes != nil {
+		return e.Processes()
+	}
+	if pid > 0 {
+		if chain, err := platform.Parents(pid); err == nil {
+			return table(chain), nil
+		}
+	}
 	all, err := platform.List()
 	return table(all), err
 }

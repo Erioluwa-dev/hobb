@@ -208,6 +208,13 @@ func TestRunAutoPreservesFlagsAcrossWatcherReexec(t *testing.T) {
 		t.Fatalf("became %q", became)
 	}
 	args := became[0]
+	// A cap hit in another job must not invalidate an already queued request.
+	recordAuto(t, dir, "warm", estimate.Sample{Capped: true})
+	retry := &fakeBudget{err: &scope.Refusal{Short: "no room"}}
+	code, _, errs := runs(t, retry, args[3:]...)
+	if code != exitNoRoom || !slices.Equal(retry.awaited, []string{"{asked}"}) {
+		t.Fatalf("watcher request %v exit %d: %s", retry.awaited, code, errs)
+	}
 	for _, want := range []string{"--auto", "--cache", "warm", "--max", "2G", "--cpus", "2", "--require-limits", scope.OutsideFlag, "{asked}"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("reexec %q lacks %q", args, want)

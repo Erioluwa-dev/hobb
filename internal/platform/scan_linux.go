@@ -34,12 +34,7 @@ func scan() ([]*process.Process, []model.ProcInfo, error) {
 				continue
 			}
 			if err == nil {
-				i := model.ProcInfo{Pid: pid, Name: name, PPid: ppid, Created: created}
-				// The kernel cuts comm at 15 bytes; gopsutil recovers the rest.
-				if len(name) >= 15 {
-					i.Name, _ = p.Name()
-				}
-				refine(&i)
+				i := scannedInfo(p, name, ppid, created)
 				procs, infos = append(procs, p), append(infos, i)
 				continue
 			}
@@ -53,4 +48,39 @@ func scan() ([]*process.Process, []model.ProcInfo, error) {
 
 func gone(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
+}
+
+// Parents reads only the caller and its parent chain. On an incomplete
+// walk the caller can fall back to List, including its gopsutil fallback.
+func Parents(pid int32) ([]model.ProcInfo, error) {
+	if pid <= 0 || os.Getenv("HOST_PROC") != "" {
+		return nil, fs.ErrInvalid
+	}
+	boot, err := bootTime()
+	if err != nil {
+		return nil, err
+	}
+	var chain []model.ProcInfo
+	for pid > 0 {
+		if len(chain) >= 64 {
+			return nil, fs.ErrInvalid
+		}
+		name, parent, created, err := readProcInfo(pid, boot)
+		if err != nil {
+			return nil, err
+		}
+		chain = append(chain, scannedInfo(&process.Process{Pid: pid}, name, parent, created))
+		pid = parent
+	}
+	return chain, nil
+}
+
+func scannedInfo(p *process.Process, name string, parent int32, created int64) model.ProcInfo {
+	i := model.ProcInfo{Pid: p.Pid, Name: name, PPid: parent, Created: created}
+	// The kernel cuts comm at 15 bytes. gopsutil recovers the rest.
+	if len(name) >= 15 {
+		i.Name, _ = p.Name()
+	}
+	refine(&i)
+	return i
 }

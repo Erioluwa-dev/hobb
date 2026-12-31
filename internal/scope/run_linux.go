@@ -47,7 +47,11 @@ func (e Entrance) Caller(getenv func(string) string) (session, agent string) {
 
 // nearest is the agent the process below runs under, 0 meaning this process.
 func (e Entrance) nearest(below int32) (pid int32, kind string, ok bool) {
-	snap, err := e.Processes()
+	pidToRead := below
+	if pidToRead == 0 {
+		pidToRead = int32(os.Getpid())
+	}
+	snap, err := e.snapshot(pidToRead)
 	if err != nil {
 		return 0, "", false
 	}
@@ -217,7 +221,7 @@ func (e Entrance) detached(group string, pid int32) bool {
 	if len(e.Sessions(pid)) == 0 {
 		return false
 	}
-	snap, err := e.Processes()
+	snap, err := e.snapshot(0)
 	return err == nil && slices.ContainsFunc(snap.Processes(), func(p model.ProcInfo) bool {
 		theirs, err := e.Cgroup(p.Pid)
 		return err == nil && theirs == group && engine.AgentKind(snap, p) != ""

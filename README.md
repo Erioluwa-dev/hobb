@@ -282,6 +282,11 @@ for the rest nothing happens by itself. In a sandbox such as Codex's,
 
 ## How well it works
 
+In a [follow-up Linux test](bench/results/launch/README.md) with 200 idle
+processes, median launch time with verified limits fell from 23.76 ms to
+20.31 ms. On a lightly loaded machine the change had little effect on
+Go test throughput. All 1,152 timed jobs finished.
+
 The [queue benchmark](bench/results/queue/README.md) ran 512 short Go tests.
 With eight workers on four logical CPUs, the median time for a batch of
 eight managed jobs fell from 1.27 seconds to 0.62 seconds. Unmanaged jobs

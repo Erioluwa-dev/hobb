@@ -423,6 +423,77 @@ func TestKeyErrorDoesNotLeakInvalidKey(t *testing.T) {
 	}
 }
 
+func TestLoadAndRecordRejectMissingOrNullRequiredFields(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home-secret-path")
+	t.Setenv("HOBB_HOME", home)
+	key := mustKey(t, t.TempDir(), []string{"go", "test", "./..."}, "cold")
+	path := filepath.Join(home, "estimate", key+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(Sample{
+		Peak: 128 << 20, Reserved: 256 << 20, Cap: 512 << 20,
+		CPU: time.Second, Elapsed: 2 * time.Second, Success: true, Capped: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var full map[string]any
+	if err := json.Unmarshal(encoded, &full); err != nil {
+		t.Fatal(err)
+	}
+	required := []string{"peak", "reserved", "cap", "cpu", "elapsed", "success", "capped"}
+	lineFor := func(m map[string]any) string {
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	cases := map[string]string{
+		"empty object": "{}\n",
+	}
+	for _, field := range required {
+		missing := map[string]any{}
+		for k, v := range full {
+			if k != field {
+				missing[k] = v
+			}
+		}
+		cases["missing "+field] = lineFor(missing) + "\n"
+		nulled := map[string]any{}
+		for k, v := range full {
+			nulled[k] = v
+		}
+		nulled[field] = nil
+		cases["null "+field] = lineFor(nulled) + "\n"
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(key); err == nil {
+				t.Fatalf("Load succeeded on %s, want an error", strings.TrimSpace(body))
+			} else if strings.Contains(err.Error(), home) {
+				t.Fatalf("Load error %q leaks %q", err.Error(), home)
+			}
+			if err := Record(key, Sample{Peak: 999}); err == nil {
+				t.Fatalf("Record succeeded on %s, want an error", strings.TrimSpace(body))
+			} else if strings.Contains(err.Error(), home) {
+				t.Fatalf("Record error %q leaks %q", err.Error(), home)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != body {
+				t.Fatalf("malformed history was rewritten:\nbefore %q\nafter  %q", body, string(got))
+			}
+		})
+	}
+}
+
 func TestLoadAndRecordFailOnMalformedOrTruncatedHistory(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "home-secret-path")
 	t.Setenv("HOBB_HOME", home)

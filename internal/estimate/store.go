@@ -219,7 +219,7 @@ func validKey(key string) bool {
 }
 
 func readSamples(path string) ([]Sample, error) {
-	b, err := os.ReadFile(path)
+	b, err := readHistoryFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -247,15 +247,35 @@ func parseSample(line []byte) (Sample, error) {
 	if len(line) == 0 || line[0] != '{' {
 		return Sample{}, errors.New("history line is not a sample object")
 	}
-	var s Sample
+	var wire struct {
+		Peak     *uint64        `json:"peak"`
+		Reserved *uint64        `json:"reserved"`
+		Cap      *uint64        `json:"cap"`
+		CPU      *time.Duration `json:"cpu"`
+		Elapsed  *time.Duration `json:"elapsed"`
+		Success  *bool          `json:"success"`
+		Capped   *bool          `json:"capped"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(line))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
+	if err := dec.Decode(&wire); err != nil {
 		return Sample{}, err
 	}
 	var extra any
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return Sample{}, errors.New("history line has trailing data")
 	}
-	return s, nil
+	if wire.Peak == nil || wire.Reserved == nil || wire.Cap == nil ||
+		wire.CPU == nil || wire.Elapsed == nil || wire.Success == nil || wire.Capped == nil {
+		return Sample{}, errors.New("history line is missing a required field")
+	}
+	return Sample{
+		Peak:     *wire.Peak,
+		Reserved: *wire.Reserved,
+		Cap:      *wire.Cap,
+		CPU:      *wire.CPU,
+		Elapsed:  *wire.Elapsed,
+		Success:  *wire.Success,
+		Capped:   *wire.Capped,
+	}, nil
 }

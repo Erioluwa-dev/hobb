@@ -92,7 +92,10 @@ func gitFrom(lookPath func(string) (string, error), version func() (string, erro
 	if err != nil {
 		return DoctorGit{Available: false, Error: err.Error()}
 	}
-	v, _ := version()
+	v, err := version()
+	if err != nil {
+		return DoctorGit{Available: false, Path: path, Error: err.Error()}
+	}
 	return DoctorGit{Available: true, Path: path, Version: v}
 }
 
@@ -159,12 +162,15 @@ func buildDoctorReport(p doctorProbe) DoctorReport {
 func doctorMissing(rep DoctorReport) []string {
 	missing := []string{}
 	if !rep.Prerequisites.Linux {
-		missing = append(missing, fmt.Sprintf("Linux with systemd and cgroup v2 (this is %s/%s; doctor is observation-only)", rep.OS, rep.Arch))
+		missing = append(missing, fmt.Sprintf("Linux with systemd and cgroup v2 (this is %s/%s; Linux resource controls are unavailable here)", rep.OS, rep.Arch))
 	}
 	if !rep.Prerequisites.Git {
-		if rep.Git.Error != "" {
+		switch {
+		case rep.Git.Path != "" && rep.Git.Error != "":
+			missing = append(missing, "git (unavailable: "+rep.Git.Error+")")
+		case rep.Git.Error != "":
 			missing = append(missing, "git (not on PATH: "+rep.Git.Error+")")
-		} else {
+		default:
 			missing = append(missing, "git (not on PATH)")
 		}
 	}
@@ -204,17 +210,19 @@ func doctorMissing(rep DoctorReport) []string {
 }
 
 func doctorNextStep(rep DoctorReport) string {
-	const proof = "prove enforcement with `hobb run --require-limits --mem 1G --cpus 1 -- <command>` (exit 69 and NOT started if limits cannot be set or verified)."
+	const limits = "`hobb run --require-limits --mem 1G --cpus 1 -- <command>`"
+	const check = "run " + limits + "; it reports exit 69 and NOT started if limits cannot be set or verified."
+	const notProven = " Enforcement is not proven by this read-only check."
 	if !rep.Prerequisites.Linux {
-		return "This platform is observation-only; systemd and cgroup v2 limits require Linux. On a Linux host with systemd and cgroup v2, " + proof + " Enforcement is not proven by this read-only check."
+		return "Linux resource controls (systemd and cgroup v2) are unavailable on this platform; other hobb commands such as kill still work. On a Linux host with systemd and cgroup v2, " + check + notProven
 	}
 	if !rep.PrerequisitesMet {
 		if rep.WSL && !rep.Prerequisites.Systemd {
-			return "WSL detected: enable systemd in /etc/wsl.conf ([boot] systemd=true), restart WSL, fix any other missing prerequisites, then " + proof + " Enforcement is not proven by this read-only check."
+			return "WSL detected: set [boot] systemd=true in /etc/wsl.conf, restart WSL, and fix other missing prerequisites. Then " + check + notProven
 		}
-		return "Fix the missing prerequisites above, then " + proof + " Enforcement is not proven by this read-only check."
+		return "Fix the missing prerequisites above, then " + check + notProven
 	}
-	return "Prerequisites are met, but enforcement is not proven by this read-only check. To " + proof
+	return "Prerequisites are met." + notProven + " To check limits, " + check
 }
 
 func writeDoctorText(w io.Writer, rep DoctorReport) {
@@ -226,6 +234,8 @@ func writeDoctorText(w io.Writer, rep DoctorReport) {
 			detail = strings.TrimSpace(detail + ", " + rep.Git.Version)
 		}
 		fmt.Fprintf(w, "git: available (%s)\n", detail)
+	} else if rep.Git.Path != "" && rep.Git.Error != "" {
+		fmt.Fprintf(w, "git: unavailable (%s: %s)\n", rep.Git.Path, rep.Git.Error)
 	} else if rep.Git.Error != "" {
 		fmt.Fprintf(w, "git: missing (%s)\n", rep.Git.Error)
 	} else {

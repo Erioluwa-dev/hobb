@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -136,7 +137,38 @@ func TestDoctorMissingCapabilitiesStillExitZero(t *testing.T) {
 	}
 }
 
-func TestDoctorWindowsObservationOnly(t *testing.T) {
+func TestDoctorGitFrom(t *testing.T) {
+	found := func(string) (string, error) { return "/usr/bin/git", nil }
+	for name, c := range map[string]struct {
+		lookPath func(string) (string, error)
+		version  func() (string, error)
+		want     DoctorGit
+	}{
+		"available": {
+			lookPath: found,
+			version:  func() (string, error) { return "git version 2.47.1", nil },
+			want:     DoctorGit{Available: true, Path: "/usr/bin/git", Version: "git version 2.47.1"},
+		},
+		"not on path": {
+			lookPath: func(string) (string, error) { return "", errors.New("executable file not found") },
+			version:  func() (string, error) { return "", errors.New("must not run") },
+			want:     DoctorGit{Available: false, Error: "executable file not found"},
+		},
+		"version fails": {
+			lookPath: found,
+			version:  func() (string, error) { return "", errors.New("exit status 128") },
+			want:     DoctorGit{Available: false, Path: "/usr/bin/git", Error: "exit status 128"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := gitFrom(c.lookPath, c.version); got != c.want {
+				t.Errorf("git = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestDoctorWindowsReportsLinuxControlsUnavailable(t *testing.T) {
 	p := doctorProbe{
 		goos:   "windows",
 		goarch: "amd64",
@@ -168,8 +200,41 @@ func TestDoctorWindowsObservationOnly(t *testing.T) {
 	if !strings.Contains(joined, "Linux") || strings.Contains(joined, "git") {
 		t.Errorf("missing = %q", joined)
 	}
-	if !strings.Contains(got.NextStep, "observation-only") || !strings.Contains(got.NextStep, "--require-limits") {
-		t.Errorf("next_step = %q", got.NextStep)
+	if strings.Contains(joined, "observation-only") {
+		t.Errorf("missing falsely calls the platform observation-only: %q", joined)
+	}
+	for _, want := range []string{"Linux resource", "--require-limits", "exit 69", "NOT started"} {
+		if !strings.Contains(got.NextStep, want) {
+			t.Errorf("next_step %q lacks %q", got.NextStep, want)
+		}
+	}
+	for _, unwanted := range []string{"observation-only", "To prove enforcement with"} {
+		if strings.Contains(got.NextStep, unwanted) {
+			t.Errorf("next_step %q contains %q", got.NextStep, unwanted)
+		}
+	}
+}
+
+func TestDoctorNextStepDoesNotOverpromise(t *testing.T) {
+	for name, p := range map[string]doctorProbe{
+		"met": fullDoctorProbe(),
+		"missing": func() doctorProbe {
+			p := fullDoctorProbe()
+			p.systemd = func() DoctorSystemd { return DoctorSystemd{Applicable: true, Manager: "system", Reachable: false} }
+			return p
+		}(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			next := buildDoctorReport(p).NextStep
+			for _, want := range []string{"--require-limits", "exit 69", "NOT started", "not proven"} {
+				if !strings.Contains(next, want) {
+					t.Errorf("next_step %q lacks %q", next, want)
+				}
+			}
+			if strings.Contains(next, "To prove enforcement with") || strings.Contains(next, "prove enforcement with") {
+				t.Errorf("next_step %q overpromises proof", next)
+			}
+		})
 	}
 }
 

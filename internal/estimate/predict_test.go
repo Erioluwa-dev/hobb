@@ -234,3 +234,63 @@ func TestPredictChronologicalEvaluationAgainstFixedBaseline(t *testing.T) {
 		t.Fatalf("Reserve %d is more than 2x max unseen peak %d", got.Reserve, maxUnseen)
 	}
 }
+
+func TestPredictRecentCappedReasonTakesPriority(t *testing.T) {
+	samples := []Sample{
+		measured(100 * mb),
+		measured(102 * mb),
+		measured(101 * mb),
+		measured(103 * mb),
+		measured(104 * mb),
+		{Success: true},
+		{Peak: 256 * mb, Capped: true},
+	}
+	got := Predict(samples)
+	if got.Reserve != 0 || got.Low != 0 || got.High != 0 {
+		t.Fatalf("got suggestion %+v, want none", got)
+	}
+	if !strings.Contains(got.Reason, "capped") {
+		t.Fatalf("Reason = %q, want capped reason before missing evidence", got.Reason)
+	}
+}
+
+func TestPredictIgnoresOldCappedRunWithoutPeak(t *testing.T) {
+	samples := []Sample{
+		{Success: true, Capped: true},
+		measured(100 * mb),
+		measured(102 * mb),
+		measured(101 * mb),
+		measured(103 * mb),
+		measured(104 * mb),
+		measured(102 * mb),
+	}
+	got := Predict(samples)
+	if got.Reserve == 0 {
+		t.Fatalf("got %+v, want a suggestion when only an old capped run lacks a peak", got)
+	}
+	if got.Reserve < got.High {
+		t.Fatalf("Reserve %d < High %d", got.Reserve, got.High)
+	}
+}
+
+func TestPredictRejectsReservationOverflow(t *testing.T) {
+	for _, peak := range []uint64{
+		^uint64(0),
+		14757395258967641292,
+	} {
+		samples := []Sample{
+			measured(peak),
+			measured(peak),
+			measured(peak),
+			measured(peak),
+			measured(peak),
+		}
+		got := Predict(samples)
+		if got.Low != 0 || got.High != 0 || got.Reserve != 0 {
+			t.Fatalf("peak %d: got suggestion %+v, want overflow refusal", peak, got)
+		}
+		if !strings.Contains(got.Reason, "overflow") {
+			t.Fatalf("peak %d: Reason = %q, want overflow", peak, got.Reason)
+		}
+	}
+}

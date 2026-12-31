@@ -97,6 +97,12 @@ already exist.
 
 ### Automatic reservations and queue estimates
 
+After five valid runs, `hobb estimate` reports median unused reserved memory
+and suggests a CPU count by rounding up the 90th percentile of CPU time
+divided by elapsed time. Check `has_usage_history` before using the unused
+byte count. A zero CPU suggestion means there is no recommendation.
+The operator still sets `--cpus`.
+
 See [the opt-in example](../README.md#reserve-memory-automatically-on-linux).
 Use `--cache warm` or `--cache cold`. The command checks the estimate once
 before it queues. A reservation can be smaller than the hard limit. Changes

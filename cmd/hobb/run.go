@@ -175,7 +175,7 @@ func (r runner) run(args []string) int {
 				}
 				if *learnFlag {
 					again = append(again, "--learn")
-					if cacheGiven {
+					if cacheGiven && !*auto {
 						again = append(again, "--cache", *cache)
 					}
 				}

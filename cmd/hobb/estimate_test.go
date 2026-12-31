@@ -47,6 +47,7 @@ func TestEstimateJSONUsesSnakeCaseBytesAndCount(t *testing.T) {
 		"low_bytes":     float64(1 << 30),
 		"high_bytes":    float64(1 << 30),
 		"reserve_bytes": float64(1280 << 20),
+		"reserve_mib":   float64(1280),
 	}
 	for k, v := range want {
 		if got[k] != v {
@@ -92,6 +93,94 @@ func TestEstimateUsesExplicitCacheState(t *testing.T) {
 	if code := estimateCmd([]string{"--json", "--cache", "auto", "--", "go", "test", "./..."}, &out, &errs); code != 2 {
 		t.Fatalf("--cache auto exit %d, stderr %q; want 2", code, errs.String())
 	}
+	if strings.Contains(errs.String(), "auto") {
+		t.Errorf("bad cache value echoed: %q", errs.String())
+	}
+	if !strings.Contains(errs.String(), "unknown, cold or warm") {
+		t.Errorf("cache guidance missing: %q", errs.String())
+	}
+}
+
+func TestEstimateAdviceIncludesCacheMemLearnAndGenericCommand(t *testing.T) {
+	for _, cache := range []string{"unknown", "cold", "warm"} {
+		t.Run(cache, func(t *testing.T) {
+			t.Setenv("HOBB_HOME", t.TempDir())
+			t.Chdir(t.TempDir())
+
+			var out, errs bytes.Buffer
+			code := estimateCmd([]string{"--cache", cache, "--", "go", "test", "./..."}, &out, &errs)
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, errs.String())
+			}
+			said := out.String()
+			for _, want := range []string{
+				"cache " + cache,
+				"hobb run --cache " + cache + " --mem <size> --learn -- <command>",
+				"--max",
+			} {
+				if !strings.Contains(said, want) {
+					t.Errorf("output %q does not mention %q", said, want)
+				}
+			}
+			if strings.Contains(said, "go test ./...") {
+				t.Errorf("raw command echoed in output: %q", said)
+			}
+		})
+	}
+}
+
+func TestEstimateReportsCountExactMiBReserveAndHardCap(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOBB_HOME", home)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	seedEstimate(t, dir, "warm", 5)
+
+	var out, errs bytes.Buffer
+	if code := estimateCmd([]string{"--cache", "warm", "--", "go", "test", "./..."}, &out, &errs); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errs.String())
+	}
+	said := out.String()
+	for _, want := range []string{"count: 5", "reserve: 1280 MiB", "not a hard cap", "--max"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("output %q does not mention %q", said, want)
+		}
+	}
+}
+
+func TestEstimateNeverEchoesSecretArgsOrPaths(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOBB_HOME", home)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	seedEstimate(t, dir, "warm", 5)
+	secret := "sk-live-SECRET-token"
+
+	cases := []struct {
+		name string
+		args []string
+		code int
+	}{
+		{"text success", []string{"--cache", "warm", "--", "go", "test", "-token", secret}, 0},
+		{"json success", []string{"--json", "--cache", "warm", "--", "go", "test", "-token", secret}, 0},
+		{"invalid cache", []string{"--cache", secret, "--", "go", "test"}, 2},
+		{"unknown flag", []string{"--" + secret, "--", "go", "test"}, 2},
+		{"unsupported command", []string{"--cache", "warm", "--", "npm", "--token", secret}, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errs bytes.Buffer
+			if code := estimateCmd(tc.args, &out, &errs); code != tc.code {
+				t.Fatalf("exit %d, stderr %q; want %d", code, errs.String(), tc.code)
+			}
+			combined := out.String() + errs.String()
+			for _, leak := range []string{secret, dir} {
+				if strings.Contains(combined, leak) {
+					t.Errorf("output leaked %q: %q", leak, combined)
+				}
+			}
+		})
+	}
 }
 
 func TestEstimateInsufficientHistoryExplainsAndSuggestsLearn(t *testing.T) {
@@ -105,7 +194,10 @@ func TestEstimateInsufficientHistoryExplainsAndSuggestsLearn(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errs.String())
 	}
 	said := out.String()
-	for _, want := range []string{"need at least 5", "hobb run --learn"} {
+	for _, want := range []string{
+		"need at least 5",
+		"hobb run --cache unknown --mem <size> --learn -- <command>",
+	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("output %q does not mention %q", said, want)
 		}

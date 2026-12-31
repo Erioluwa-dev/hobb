@@ -14,6 +14,7 @@ import json
 import math
 import os
 import platform
+import select
 import shlex
 import shutil
 import signal
@@ -60,35 +61,68 @@ def parse_agents(text):
     return out
 
 
+def _open_pidfd(pid):
+    opener = getattr(os, "pidfd_open", None)
+    if opener is None:
+        return None
+    try:
+        return opener(pid)
+    except OSError:
+        return None
+
+
+def _wait_exit(proc, deadline, stop, pidfd):
+    """Wait for exit until deadline or stop; return True once the process exited."""
+    if pidfd is not None:
+        while True:
+            if stop.is_set():
+                return False
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            ready, _, _ = select.select([pidfd], [], [], min(left, 0.05))
+            if ready:
+                return True
+    while True:
+        if stop.is_set():
+            return False
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        try:
+            proc.wait(timeout=min(left, 0.05))
+            return True
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def run_job(argv, timeout, env, stop):
     """Run one job to completion or its timeout; return (returncode, timed_out, duration_s)."""
     started = time.monotonic()
     proc = subprocess.Popen(
         argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env=env, start_new_session=True, shell=False)
+    deadline = started + timeout
+    pidfd = _open_pidfd(proc.pid)
     timed_out = False
     try:
-        while True:
-            left = timeout - (time.monotonic() - started)
-            if stop.is_set() or left <= 0:
-                raise subprocess.TimeoutExpired(argv, timeout)
+        if _wait_exit(proc, deadline, stop, pidfd):
+            proc.wait()
+        else:
+            timed_out = True
             try:
-                proc.communicate(timeout=min(1, left))
-                break
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.communicate(timeout=5)
             except subprocess.TimeoutExpired:
-                continue
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        try:
-            proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-    return proc.returncode, timed_out, time.monotonic() - started
+                proc.kill()
+                proc.communicate()
+        return proc.returncode, timed_out, time.monotonic() - started
+    finally:
+        if pidfd is not None:
+            os.close(pidfd)
 
 
 def run_case(arm, argv, agents, jobs, timeout, pair=None, env=None):

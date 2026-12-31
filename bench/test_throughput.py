@@ -7,10 +7,14 @@ import contextlib
 import io
 import json
 import os
+import shlex
+import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import throughput as t
@@ -44,6 +48,76 @@ class Agents(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     t.parse_agents(bad)
+
+
+class RunJob(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "pidfd_open not available")
+    def test_short_job_exit_is_detected_without_polling_delay(self):
+        sh = shutil.which("sh")
+        date = shutil.which("date")
+        if not sh or not date:
+            self.skipTest("sh or date command not found")
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        stampfile = os.path.join(td.name, "exit")
+        script = f"sleep 0.032; {shlex.quote(date)} +%s.%N > {shlex.quote(stampfile)}"
+        stop = threading.Event()
+        latencies = []
+        for _ in range(5):
+            if os.path.exists(stampfile):
+                os.unlink(stampfile)
+            rc, timed_out, _ = t.run_job([sh, "-c", script], 5, os.environ, stop)
+            ended = time.time()
+            self.assertEqual((rc, timed_out), (0, False))
+            with open(stampfile) as f:
+                exited = float(f.read())
+            latencies.append(ended - exited)
+        self.assertLess(min(latencies), 0.015, latencies)
+
+    def test_stop_event_interrupts_and_reaps_the_process_group(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        pidfile = os.path.join(td.name, "pid")
+        script = (f"import os, time\n"
+                  f"open({pidfile!r}, 'w').write(str(os.getpid()))\n"
+                  f"time.sleep(30)\n")
+        stop = threading.Event()
+        result = []
+
+        def target():
+            result.append(t.run_job([sys.executable, "-c", script], 30, os.environ, stop))
+
+        th = threading.Thread(target=target, daemon=True)
+        th.start()
+        deadline = time.monotonic() + 5
+        while not os.path.exists(pidfile) and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertTrue(os.path.exists(pidfile), "child did not start")
+        with open(pidfile) as f:
+            pid = int(f.read())
+        stop.set()
+        th.join(timeout=5)
+        self.assertFalse(th.is_alive(), "run_job did not honor stop")
+        rc, timed_out, duration = result[0]
+        self.assertTrue(timed_out)
+        self.assertLess(duration, 5)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_falls_back_when_pidfd_is_unavailable(self):
+        stop = threading.Event()
+        with mock.patch.object(t.os, "pidfd_open", None):
+            rc, timed_out, _ = t.run_job(
+                [sys.executable, "-c", "pass"], 5, os.environ, stop)
+        self.assertEqual((rc, timed_out), (0, False))
+        with mock.patch.object(t.os, "pidfd_open", side_effect=OSError("unsupported")):
+            started = time.monotonic()
+            rc, timed_out, _ = t.run_job(
+                [sys.executable, "-c", "import time; time.sleep(30)"], 0.2, os.environ, stop)
+            elapsed = time.monotonic() - started
+        self.assertTrue(timed_out)
+        self.assertEqual(rc, -9)
+        self.assertLess(elapsed, 5)
 
 
 class Case(unittest.TestCase):

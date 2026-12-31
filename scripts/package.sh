@@ -63,6 +63,9 @@ command -v python3 >/dev/null 2>&1 || die "python3 is not on PATH"
 epoch=${SOURCE_DATE_EPOCH:-315532800}
 [[ $epoch =~ ^[0-9]+$ ]] || die "SOURCE_DATE_EPOCH must be a non-negative integer"
 
+python3 -c 'import sys; sys.exit(int(sys.argv[1]) > 4294967295)' "$epoch" ||
+    die "SOURCE_DATE_EPOCH exceeds the gzip timestamp range"
+
 targets=(
 	linux/amd64
 	linux/arm64
@@ -131,7 +134,7 @@ for target in "${targets[@]}"; do
 			GOAMD64=v1 \
 			GOARM64=v8.0 \
 			GOTOOLCHAIN=local \
-			GOENV=off \
+			GOEXPERIMENT= GOENV=off \
 			GOFLAGS= \
 			GOWORK=off \
 			go build -trimpath -buildvcs=false '-ldflags=-s -w -buildid=' -o "$input_dir/$binary" ./cmd/hobb
@@ -142,7 +145,7 @@ for target in "${targets[@]}"; do
 	ext=tar.gz
 	[[ $goos == windows ]] && ext=zip
 	python3 - "$ext" "$stage/release/hobb_${version}_${goos}_${goarch}.$ext" "$epoch" "$input_dir" "$binary" <<'PY'
-import gzip, os, sys, tarfile, time, zipfile
+import gzip, os, shutil, sys, tarfile, time, zipfile
 
 fmt, outpath, epoch_text, root, binary = sys.argv[1:]
 epoch = int(epoch_text)
@@ -175,8 +178,8 @@ elif fmt == "zip":
             info.flag_bits = 0
             info.extra = b""
             info.comment = b""
-            with open(path, "rb") as src:
-                zf.writestr(info, src.read())
+            with open(path, "rb") as src, zf.open(info, "w") as dst:
+                shutil.copyfileobj(src, dst)
 else:
     raise SystemExit(f"unknown archive format: {fmt}")
 PY
@@ -206,8 +209,8 @@ for name in "${output_names[@]}" SHA256SUMS; do
 	fi
 done
 for name in "${output_names[@]}" SHA256SUMS; do
-	if ! ln -- "$stage/release/$name" "$outdir/$name" 2>/dev/null; then
-		die "refusing to overwrite existing $outdir/$name"
+	if ! ln -- "$stage/release/$name" "$outdir/$name"; then
+		die "could not install $outdir/$name"
 	fi
 	installed+=("$name")
 done

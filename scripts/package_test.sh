@@ -3,6 +3,7 @@
 set -euo pipefail
 
 unset SOURCE_DATE_EPOCH
+export GOEXPERIMENT=test-only
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 script=$repo/scripts/package.sh
 version=v1.2.3
@@ -18,6 +19,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/go" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+[[ -z ${GOEXPERIMENT:-} ]] || exit 93
 printf 'GOOS=%s GOARCH=%s CGO_ENABLED=%s GO111MODULE=%s GOTOOLCHAIN=%s GOENV=%s GOFLAGS=%s GOWORK=%s GOAMD64=%s GOARM64=%s\n' \
 	"${GOOS-}" "${GOARCH-}" "${CGO_ENABLED-}" "${GO111MODULE-}" "${GOTOOLCHAIN-}" "${GOENV-}" "${GOFLAGS-}" "${GOWORK-}" "${GOAMD64-}" "${GOARM64-}" >>"${FAKE_GO_LOG:?}"
 for arg in "$@"; do
@@ -189,5 +191,7 @@ test_rejects_bad_arguments() {
 
 test_packages_all_targets_reproducibly
 test_refuses_overwrite
+if SOURCE_DATE_EPOCH=4294967296 PATH="$tmp/bin:$PATH" FAKE_GO_LOG="$tmp/invalid.log" "$script" "$version" "$tmp/invalid" 2>"$tmp/error"; then fail "accepted overflowing timestamp"; fi
+[[ ! -e $tmp/invalid.log ]] || fail "invalid timestamp triggered a build"
 test_rejects_bad_arguments
 echo "package tests passed"

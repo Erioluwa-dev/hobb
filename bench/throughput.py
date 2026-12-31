@@ -54,11 +54,13 @@ def parse_agents(text):
             raise ValueError(f"invalid agent count: {part!r}") from None
         if n < 1:
             raise ValueError(f"agent count must be positive: {n}")
+        if n in out:
+            raise ValueError("agent counts must be unique")
         out.append(n)
     return out
 
 
-def run_job(argv, timeout, env):
+def run_job(argv, timeout, env, stop):
     """Run one job to completion or its timeout; return (returncode, timed_out, duration_s)."""
     started = time.monotonic()
     proc = subprocess.Popen(
@@ -66,7 +68,15 @@ def run_job(argv, timeout, env):
         env=env, start_new_session=True, shell=False)
     timed_out = False
     try:
-        proc.communicate(timeout=timeout)
+        while True:
+            left = timeout - (time.monotonic() - started)
+            if stop.is_set() or left <= 0:
+                raise subprocess.TimeoutExpired(argv, timeout)
+            try:
+                proc.communicate(timeout=min(1, left))
+                break
+            except subprocess.TimeoutExpired:
+                continue
     except subprocess.TimeoutExpired:
         timed_out = True
         try:
@@ -90,6 +100,7 @@ def run_case(arm, argv, agents, jobs, timeout, pair=None, env=None):
     argv = list(argv)
     env = dict(os.environ) if env is None else dict(env)
     lock = threading.Lock()
+    stop = threading.Event()
     go = threading.Event()
     t0 = [0.0]
     next_job = 0
@@ -101,12 +112,12 @@ def run_case(arm, argv, agents, jobs, timeout, pair=None, env=None):
         while True:
             with lock:
                 idx = next_job
-                if idx >= jobs:
+                if stop.is_set() or idx >= jobs:
                     return
                 next_job += 1
                 start_s = time.monotonic() - t0[0]
             try:
-                rc, timed_out, duration = run_job(argv, timeout, env)
+                rc, timed_out, duration = run_job(argv, timeout, env, stop)
                 rec = {"index": idx, "worker": worker_id, "start_s": start_s,
                        "duration_s": duration, "returncode": rc,
                        "ok": rc == 0 and not timed_out, "timed_out": timed_out}
@@ -120,12 +131,22 @@ def run_case(arm, argv, agents, jobs, timeout, pair=None, env=None):
 
     threads = [threading.Thread(target=worker, args=(i,), daemon=True) for i in range(agents)]
     started_at = time.time()
-    for th in threads:
-        th.start()
-    t0[0] = time.monotonic()
-    go.set()
-    for th in threads:
-        th.join()
+    try:
+        for th in threads:
+            th.start()
+        t0[0] = time.monotonic()
+        go.set()
+        while any(th.is_alive() for th in threads):
+            for th in threads:
+                th.join()
+    finally:
+        stop.set()
+        go.set()
+        for th in threads:
+            if th.ident is not None:
+                th.join()
+    if len(records) != jobs:
+        raise RuntimeError("worker failed before recording all jobs")
     wall_s = time.monotonic() - t0[0]
     records.sort(key=lambda r: r["index"])
     ok_count = sum(1 for r in records if r["ok"])
@@ -196,16 +217,16 @@ def options(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("hobb", help="path to the hobb binary")
     ap.add_argument("--agents", help="comma-separated agent counts (default: 1,2,4,8)")
-    ap.add_argument("--pairs", type=int, help="paired repetitions per agent count (default: 3)")
+    ap.add_argument("--pairs", type=int, help="paired repetitions per agent count (default: 4)")
     ap.add_argument("--jobs", type=int, help="fixed total jobs per case (default: 16)")
-    ap.add_argument("--timeout", type=float, help="bounded timeout per job, seconds (default: 120)")
-    ap.add_argument("--mem", default="256M", help="memory reservation passed to hobb run (default: 256M)")
+    ap.add_argument("--timeout", type=float, help="timeout including queue wait, seconds (default: 120)")
+    ap.add_argument("--mem", default="256M", help="memory reservation and hard cap passed to hobb run (default: 256M)")
     ap.add_argument("--cpus", type=int, default=1, help="cpus passed to hobb run (default: 1)")
     ap.add_argument("--out", default="throughput-bench.json", help="JSON output file")
     ap.add_argument("--quick", action="store_true",
                     help="trial: agents 1,2; 1 pair; 4 jobs; 30s timeout")
     a = ap.parse_args(head)
-    full = {"agents": "1,2,4,8", "pairs": 3, "jobs": 16, "timeout": 120.0}
+    full = {"agents": "1,2,4,8", "pairs": 4, "jobs": 16, "timeout": 120.0}
     quick = {"agents": "1,2", "pairs": 1, "jobs": 4, "timeout": 30.0}
     for key, value in (quick if a.quick else full).items():
         if getattr(a, key) is None:

@@ -40,7 +40,7 @@ class Agents(unittest.TestCase):
         self.assertEqual(t.parse_agents("1, 2,4 ,8"), [1, 2, 4, 8])
 
     def test_rejects_nonpositive_and_junk(self):
-        for bad in ("", "0", "-1", "1,x", "4,,8"):
+        for bad in ("", "0", "-1", "1,x", "4,,8", "1,1"):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     t.parse_agents(bad)

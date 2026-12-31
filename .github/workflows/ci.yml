@@ -60,6 +60,14 @@ jobs:
           fi
           cat out.txt
           ! grep -q '^not capped' out.txt
+      - name: Smoke hobb doctor --json
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+          out=$(systemd-run --user --scope --quiet "$HOME/.local/bin/hobb" doctor --json)
+          printf '%s\n' "$out" | python3 -c 'import json, sys; json.load(sys.stdin)'
+      - name: Uninstall
+        run: |
           ./install.sh --uninstall
           test ! -e "$HOME/.local/bin/hobb"
       - name: Self-test test guard
@@ -67,6 +75,28 @@ jobs:
       - name: Guard against weakened tests
         if: github.event_name == 'pull_request'
         run: python3 scripts/check-tests.py . "${{ github.event.pull_request.base.sha }}" HEAD
+
+  cross-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Cross-compile CLI for Linux, Windows and Darwin
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          for goos in linux windows darwin; do
+            for goarch in amd64 arm64; do
+              out="$tmp/hobb-$goos-$goarch"
+              if [ "$goos" = windows ]; then out="$out.exe"; fi
+              echo "building $goos/$goarch"
+              CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -o "$out" ./cmd/hobb
+              test -s "$out"
+            done
+          done
 
   windows:
     runs-on: windows-latest
@@ -92,6 +122,9 @@ jobs:
           $env:Path = "$dest;$env:Path"
           hobb help
           if ($LASTEXITCODE -ne 0) { throw 'hobb help failed' }
+          $raw = hobb doctor --json | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'hobb doctor --json failed' }
+          try { $raw | ConvertFrom-Json | Out-Null } catch { throw "hobb doctor --json was not valid JSON: $_" }
           $server = Start-Process node -PassThru -ArgumentList '-e', 'require(''http'').createServer().listen(3123)'
           Start-Sleep 4
           $out = hobb port 3123 | Out-String

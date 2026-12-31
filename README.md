@@ -165,13 +165,11 @@ that only use CPU and memory. Click for the full-size video.*
 
 `kill`, `limit` and `archive` show their plan first and act with `--yes`.
 
-`hobb doctor` is read-only and never starts a job. Its probes are bounded:
-`git --version` and `systemctl show` stop after 3 seconds, and the rest are
-file reads. Git, systemd and cgroup v2 prerequisites do not prove enforcement;
-`enforcement_proven` is always false. Use
-`hobb run --require-limits --mem 1G --cpus 1 -- <command>` to prove
-enforcement. Exit 69 with `NOT started` means limits could not be set or
-verified. Add `--json` for the same report as one object.
+`hobb doctor --json` reports missing tools without starting a job. A successful
+probe cannot verify the settings Linux will apply to a specific job. To check
+the memory limit and CPU weight before launch, use
+`hobb run --require-limits --mem 1G --cpus 1 -- <command>`. Exit 69 with
+`NOT started` means Hobb could not set or verify the limits.
 [Doctor details](docs/details.md#doctor).
 
 Agents get the same through MCP, plus a way to ask each other before stopping a

@@ -132,13 +132,13 @@ commands. See [Platforms](#platforms).
 
 | Platform | What works |
 |---|---|
-| Linux | Full runtime. Limits need systemd and cgroup v2 cpu and memory controllers. |
-| Windows | `ps`, `port`, `kill`, `du`, `ask` and `claim`. `kill` works through Windows process handles. Other commands are not supported. |
-| WSL (native) | Untested. `hobb doctor` detects WSL but does not prove enforcement. |
-| macOS (Darwin) | Builds only, with no runtime support. Termination refuses because process identity cannot be verified. |
+| Linux | The full CLI runs here. Resource limits need systemd and the cgroup v2 CPU and memory controllers. |
+| Windows | The installer supports `doctor`, `ps`, `port`, `kill`, `du`, `ask` and `claim`. Hobb checks process identity through Windows handles. |
+| WSL | Hobb checks for WSL and reports whether it can reach systemd. We have not tested it inside WSL. |
+| macOS | We cross-compile for Intel and Apple silicon. Native operation is untested. Hobb refuses to terminate processes on macOS. |
 
-Building is not runtime support. Versioned binary releases are future work
-in the final milestone after Phase 4; no binary release is available yet.
+Run [`hobb doctor --json`](docs/details.md#doctor) to check a machine before
+starting a job. Use `hobb run --require-limits` when the job must have limits.
 
 ## Use it yourself
 

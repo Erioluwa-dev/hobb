@@ -85,13 +85,11 @@ hobb doctor --json     # one JSON object
 It checks OS and architecture, WSL, Git, the systemd manager and cgroup v2
 controllers. It exits 0 even when prerequisites are missing; bad arguments
 exit 2. Root checks the system manager, other users check the user manager.
-Outside Linux it marks systemd and cgroup v2 as not applicable and reports
-observation-only.
+Outside Linux it marks systemd and cgroup v2 as inapplicable.
 
-Prerequisites are not enforcement. Git, systemd and the cgroup v2 cpu and
-memory controllers can all be present and limits still may not be applied.
+A machine can have the required tools and still fail to apply job limits.
 `prerequisites_met` only reports that the checks passed. `enforcement_proven`
-is always false because doctor starts nothing. To prove enforcement, run:
+is always false because doctor starts no job. To verify the memory limit and CPU weight before launching a command, run:
 
 ```bash
 hobb run --require-limits --mem 1G --cpus 1 -- <command>
@@ -117,17 +115,7 @@ Without `--require-limits`, hobb warns and runs the command without limits.
 | `missing` | List of missing prerequisites. |
 | `next_step` | Suggested next check. |
 
-## Platform support
-
-| Platform | Status | Notes |
-|---|---|---|
-| Linux | Supported runtime | Full features. Limits need systemd and cgroup v2 cpu and memory controllers. |
-| Windows | Supported commands | `ps`, `port`, `kill`, `du`, `ask` and `claim`. `kill` works through Windows process handles. Other commands are not supported. |
-| WSL (native) | Untested | Native WSL has not been tested. `hobb doctor` detects WSL and can suggest enabling systemd in `/etc/wsl.conf`, but that does not prove enforcement. |
-| macOS (Darwin) | Build only | The binary builds, but there is no runtime support. Termination refuses because process identity cannot be verified. |
-
-Building is not runtime support. Versioned binary releases remain future work
-in the final milestone after Phase 4; no binary release is available yet.
+See [platform support](../README.md#platforms) for the commands available on each system.
 
 ## Watching it live
 

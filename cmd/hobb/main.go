@@ -43,10 +43,14 @@ const usage = `usage:
   hobb advise [--json]       is the machine short of anything, whose job is behind it, what to do,
                                   and is there room to start more work
   hobb budget [--json]       how much CPU and memory you may use now, who holds what, and who waits
-  hobb run [--mem <size>] [--max <size>] [--cpus <n>] [--for <duration>] [--wait <duration>] [--require-limits] -- <command>
+  hobb estimate [--json] [--cache unknown|cold|warm] -- <command>
+                                  predict the command's memory from recorded runs; only reads, never runs
+                                  the command or writes, and explains when history is not enough;
+  hobb run [--mem <size>] [--max <size>] [--cpus <n>] [--for <duration>] [--wait <duration>] [--require-limits] [--learn] -- <command>
                                   wait for a turn, then run the command with that much kept for it;
                                   exit 75 means no room within --wait (90s) and it was not started;
-                                  --require-limits refuses to run if limits cannot be set or verified (exit 69)
+                                  --require-limits refuses to run if limits cannot be set or verified (exit 69);
+                                  --learn records the run's measured peak and CPU time for hobb estimate
   hobb connect [--remove] [--yes]
                                   teach Codex, Command Code, Mistral Vibe and other agents to use hobb
   hobb admit --json --pid <n> --id <text> | --release <lease>
@@ -125,6 +129,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return connectCmd(args[1:], stdout, stderr)
 	case "budget":
 		return budgetCmd(args[1:], stdout, stderr)
+	case "estimate":
+		return estimateCmd(args[1:], stdout, stderr)
 	case "admit":
 		return admitCmd(args[1:], stdout, stderr)
 	case "limit":

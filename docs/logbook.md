@@ -2,6 +2,21 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+## 2026-12-31 | Final milestone after Phase 4
+
+Build versioned Hobb binaries so developers can install the CLI without Go.
+Start with Linux and Windows on x86-64. Target ARM64 on both systems and
+macOS on Apple silicon and Intel where native testing is available.
+
+Build each archive from the same commit. Include the license, installation
+instructions and a list of supported commands. Generate SHA-256 checksums.
+On each target, verify the download, unpack it on a clean machine without Go,
+run `hobb help` and test the commands advertised for that platform. Record
+any gaps, especially where systemd or Linux resource controls are unavailable.
+
+Prepare a draft GitHub release with the tested archives, checksums and upgrade
+instructions. Keep publication separate from building the binaries.
+
 ## 2026-12-31 | Interrupting a job during a marker write
 
 The first 24-hour attempt stopped at start 240. The test read a marker

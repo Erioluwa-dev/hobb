@@ -27,18 +27,17 @@ type Snapshot struct {
 }
 
 func Take() (*Snapshot, error) {
-	procs, err := process.Processes()
+	procs, infos, err := scan()
 	if err != nil {
 		return nil, fmt.Errorf("list processes: %w", err)
 	}
 	s := &Snapshot{
 		procs:   make(map[int32]*process.Process, len(procs)),
-		infos:   make([]model.ProcInfo, 0, len(procs)),
+		infos:   infos,
 		details: map[int32]model.Detail{},
 	}
 	for _, p := range procs {
 		s.procs[p.Pid] = p
-		s.infos = append(s.infos, info(p))
 	}
 	s.ports, s.PortErr = listeningPorts()
 	return s, nil
@@ -47,15 +46,11 @@ func Take() (*Snapshot, error) {
 // List reads the process table without ports or details, for the re-read
 // after a kill.
 func List() ([]model.ProcInfo, error) {
-	procs, err := process.Processes()
+	_, infos, err := scan()
 	if err != nil {
 		return nil, fmt.Errorf("list processes: %w", err)
 	}
-	out := make([]model.ProcInfo, 0, len(procs))
-	for _, p := range procs {
-		out = append(out, info(p))
-	}
-	return out, nil
+	return infos, nil
 }
 
 func info(p *process.Process) model.ProcInfo {

@@ -100,7 +100,8 @@ func branchLabel(e gitinfo.WorktreeEntry) string {
 }
 
 type Options struct {
-	// CacheDir holds the identity caches; empty disables caching.
+	// CacheDir holds the identity caches; empty disables caching. Unix never
+	// caches, because its directory listings already carry identities.
 	CacheDir string
 	Workers  int
 	Warn     func(string)
@@ -138,15 +139,20 @@ type ProjectUsage struct {
 // every file, and the count in Stats still tells the whole story.
 const maxIdentityWarnings = 5
 
-type rec struct {
-	f    File
-	dir  string
-	name string
+type lookup struct {
+	file  int
+	id    FileID
+	links uint32
 }
 
 type job struct {
 	path string
-	r    *rec
+	l    *lookup
+}
+
+type cacheRef struct {
+	dir, name string
+	file      int
 }
 
 // Scan walks every worktree of p at once and accounts the files.
@@ -165,20 +171,23 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 	jobs := make(chan job, 4096)
 	var idErrs atomic.Int64
 	var pool sync.WaitGroup
-	for range workers {
-		pool.Go(func() {
-			for j := range jobs {
-				id, links, err := identify(j.path)
-				if err != nil {
-					if idErrs.Add(1) <= maxIdentityWarnings {
-						warn(fmt.Sprintf("%v (counted as unlinked)", err))
+	// Workers start with the first file that needs a lookup of its own.
+	startWorkers := sync.OnceFunc(func() {
+		for range workers {
+			pool.Go(func() {
+				for j := range jobs {
+					id, links, err := identify(j.path)
+					if err != nil {
+						if idErrs.Add(1) <= maxIdentityWarnings {
+							warn(fmt.Sprintf("%v (counted as unlinked)", err))
+						}
+						continue
 					}
-					continue
+					j.l.id, j.l.links = id, links
 				}
-				j.r.f.ID, j.r.f.Links = id, links
-			}
-		})
-	}
+			})
+		}
+	})
 
 	others := map[string]bool{}
 	for _, wt := range p.Worktrees {
@@ -187,9 +196,9 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 	walkers := make([]*walker, len(p.Worktrees))
 	var wg sync.WaitGroup
 	for i, wt := range p.Worktrees {
-		w := &walker{idx: i, root: wt.Path, others: others, jobs: jobs, warn: warn, mtimes: map[string]int64{}}
+		w := &walker{idx: i, root: wt.Path, others: others, jobs: jobs, startWorkers: startWorkers, warn: warn, mtimes: map[string]int64{}}
 		walkers[i] = w
-		if opt.CacheDir != "" {
+		if opt.CacheDir != "" && !listingHasIdentity {
 			w.cachePath = cacheFile(opt.CacheDir, wt.Path)
 			c, err := loadCache(w.cachePath, wt.Path)
 			if err != nil {
@@ -204,15 +213,16 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 	pool.Wait()
 
 	var stats Stats
-	var files []File
-	for _, w := range walkers {
-		stats.Files += len(w.recs)
+	lists := make([][]File, len(walkers))
+	for i, w := range walkers {
+		for _, l := range w.pending {
+			w.files[l.file].ID, w.files[l.file].Links = l.id, l.links
+		}
+		lists[i] = w.files
+		stats.Files += len(w.files)
 		stats.Lookups += w.lookups
 		stats.CacheHits += w.hits
 		stats.Skipped += w.skipped
-		for _, r := range w.recs {
-			files = append(files, r.f)
-		}
 		if w.cachePath != "" {
 			if err := w.saveCache(); err != nil {
 				warn(err.Error())
@@ -224,7 +234,7 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 		warn(fmt.Sprintf("%d more files had no readable identity", n-maxIdentityWarnings))
 	}
 
-	per, total := Account(len(p.Worktrees), files)
+	per, total := account(len(p.Worktrees), lists...)
 	out := ProjectUsage{Root: p.Root, Total: total}
 	for i, wt := range p.Worktrees {
 		out.Worktrees = append(out.Worktrees, WorktreeUsage{Worktree: wt, Usage: per[i]})
@@ -233,16 +243,20 @@ func Scan(p Project, opt Options) (ProjectUsage, Stats) {
 }
 
 type walker struct {
-	idx       int
-	root      string
-	others    map[string]bool
-	jobs      chan<- job
-	warn      func(string)
-	cachePath string
-	old       identCache
+	idx    int
+	root   string
+	others map[string]bool
+	jobs   chan<- job
+	// startWorkers must run before a send on jobs.
+	startWorkers func()
+	warn         func(string)
+	cachePath    string
+	old          identCache
 	// mtimes holds directories listed completely; only those are cacheable.
 	mtimes  map[string]int64
-	recs    []*rec
+	files   []File
+	refs    []cacheRef
+	pending []*lookup
 	skipped int
 	lookups int
 	hits    int
@@ -306,23 +320,34 @@ func (w *walker) dir(d pending) []pending {
 			continue
 		}
 		name := e.Name()
-		abs := filepath.Join(d.abs, name)
 		if info.IsDir() {
+			abs := filepath.Join(d.abs, name)
 			if w.others[pathkey.Of(abs)] {
 				continue
 			}
 			subdirs = append(subdirs, pending{abs: abs, rel: filepath.Join(d.rel, name), cat: childCategory(d.cat, d.rel == "", name)})
 			continue
 		}
-		r := &rec{f: File{Worktree: w.idx, Size: info.Size(), Cat: d.cat}, dir: d.rel, name: name}
-		w.recs = append(w.recs, r)
+		idx := len(w.files)
+		f := File{Worktree: w.idx, Size: info.Size(), Cat: d.cat}
+		w.files = append(w.files, f)
+		if w.cachePath != "" {
+			w.refs = append(w.refs, cacheRef{dir: d.rel, name: name, file: idx})
+		}
 		if id, ok := cached.Files[name]; hit && ok {
-			r.f.ID, r.f.Links = id.ID, id.Links
+			w.files[idx].ID, w.files[idx].Links = id.ID, id.Links
 			w.hits++
 			continue
 		}
 		w.lookups++
-		w.jobs <- job{path: abs, r: r}
+		if id, links, ok := identifyInfo(info); ok {
+			w.files[idx].ID, w.files[idx].Links = id, links
+			continue
+		}
+		w.startWorkers()
+		l := &lookup{file: idx}
+		w.pending = append(w.pending, l)
+		w.jobs <- job{path: filepath.Join(d.abs, name), l: l}
 	}
 	return subdirs
 }
@@ -331,9 +356,10 @@ func (w *walker) dir(d pending) []pending {
 // that no longer exist, and skips the write when nothing changed.
 func (w *walker) saveCache() error {
 	c := identCache{Version: cacheVersion, Root: w.root, Dirs: map[string]dirIdents{}}
-	for _, r := range w.recs {
+	for _, r := range w.refs {
 		mtime, ok := w.mtimes[r.dir]
-		if !ok || r.f.Links == 0 {
+		f := w.files[r.file]
+		if !ok || f.Links == 0 {
 			continue
 		}
 		d, ok := c.Dirs[r.dir]
@@ -341,7 +367,7 @@ func (w *walker) saveCache() error {
 			d = dirIdents{Mtime: mtime, Files: map[string]ident{}}
 			c.Dirs[r.dir] = d
 		}
-		d.Files[r.name] = ident{ID: r.f.ID, Links: r.f.Links}
+		d.Files[r.name] = ident{ID: f.ID, Links: f.Links}
 	}
 	if w.lookups == 0 && len(c.Dirs) == len(w.old.Dirs) {
 		return nil

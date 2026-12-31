@@ -225,3 +225,35 @@ func TestMergedNoBaseBranch(t *testing.T) {
 		t.Fatalf("want no-base-branch error, got %v", err)
 	}
 }
+
+func TestLookupBaseLocalBranches(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		branches []string
+		want     string
+	}{
+		{name: "master fallback", branches: []string{"master"}, want: "master"},
+		{name: "main preferred", branches: []string{"main", "master"}, want: "main"},
+		{name: "nested main ignored", branches: []string{"main/sub", "master"}, want: "master"},
+		{name: "nested main alone", branches: []string{"main/sub"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := longPath(t, t.TempDir())
+			run(t, dir, "init", "-q", "-b", "trunk")
+			run(t, dir, "commit", "-q", "--allow-empty", "-m", "first")
+			for _, branch := range tc.branches {
+				run(t, dir, "branch", branch)
+			}
+			got, err := lookupBase(dir)
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "no base branch") {
+					t.Fatalf("got base %q error %v, want no base branch", got, err)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("got base %q error %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}

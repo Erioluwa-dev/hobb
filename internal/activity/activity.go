@@ -479,6 +479,11 @@ func (b *builder) isWork(s *Session, p *Proc) bool {
 	if p.Env.ClaudePid == s.Pid || p.Env.CodexTool && p.Env.Codex == s.ID {
 		return true
 	}
+	// A thread may be known to the child before its rollout is visible. An
+	// inherited outer thread marker does not identify this session's work.
+	if s.Agent == "codex" && s.ID == "" && p.Env.CodexTool && p.Env.Codex != "" && p.Env.Codex != s.env.Codex {
+		return true
+	}
 	// A helper is a direct child of the agent, or a process below one started
 	// within settle of it. MCP servers may restart much later as direct children.
 	child := p

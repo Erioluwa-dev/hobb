@@ -6,21 +6,34 @@
   <b>Keeps your machine tidy while your coding agents work.</b>
 </p>
 
-hobb shows which Claude Code or Codex session owns every process, port and
-worktree. It keeps heavy work in check by itself, and puts away sessions nobody
-uses.
+hobb shows coding agents which jobs are running, who owns a busy port and
+how much CPU and memory they can use. Agents can queue builds and tests
+on the same machine, even when they work in different Git worktrees.
 
 [![A Claude Code session starts a server and a heavy build; hobb names both, says the CPU is short, and slows the build down](docs/demo.gif)](docs/demo.mp4)
 
 *A real Claude Code session, 83 seconds in real time. Click for the 4K video.*
 
-## Why
+## When two agents see the same free memory
 
-Start five agents on a small server and soon a build takes every core, a port is
-taken by nobody knows whom, and yesterday's sessions still hold memory. The
-agents cannot see each other, so each one guesses, or kills the wrong process.
-hobb gives them, and you, the same answer to one question: whose is this,
-and is there room for more?
+Two agents each see 4 GB free. Each wants 3 GB for a test run. Both checks
+can be right and the machine can still run out of memory.
+
+On Linux with systemd, give both agents the same instructions:
+
+```bash
+hobb budget
+hobb run --mem 3G --cpus 2 -- go test ./...
+```
+
+`hobb budget` shows what is free and who is waiting. It reserves nothing.
+`hobb run` checks again and reserves capacity before starting the command.
+If only one job fits, the other waits. If it still cannot start after 90 seconds,
+hobb prints `NOT started` and exits with code 75. The agent can try later
+or split the tests into smaller batches.
+
+The 3 GB reservation also caps memory. If hobb cannot set limits, it warns
+and runs the command without them. [How the shared budget works](docs/details.md#one-budget-for-every-agent).
 
 ## What it does by itself
 
@@ -156,6 +169,20 @@ for the rest nothing happens by itself. In a sandbox such as Codex's,
 | Hooks, skill and MCP tools | `claude plugin uninstall hobb@hobb` |
 
 ## How well it works
+
+On a shared four-core Linux machine, the median time for a repeated `agents`
+request fell from 254 ms to 26 ms. The MCP server uses recent CPU readings
+to calculate usage while it checks which processes are running now.
+The first request still needs a sample. This measures the time to check the
+machine, not the time to compile your code.
+
+To compare two builds on your machine, run:
+
+```bash
+python3 bench/repeated.py --before /path/to/old/hobb --after /path/to/new/hobb
+```
+
+[See the timings and test setup](docs/details.md#repeated-agent-requests).
 
 On a 4-core VPS with 12 live agent sessions, hobb found all 12 and tied 3 of
 4 planted jobs to the right session, in about 270 ms. The closest tools,

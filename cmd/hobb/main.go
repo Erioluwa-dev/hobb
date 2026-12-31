@@ -178,12 +178,19 @@ func loadSessions(stderr io.Writer) []session.Session {
 }
 
 func buildWith(sessions []session.Session, stderr io.Writer) (engine.Result, *platform.Snapshot, error) {
+	return buildFiltered(sessions, stderr, nil)
+}
+
+func buildFiltered(sessions []session.Session, stderr io.Writer, port *uint32) (engine.Result, *platform.Snapshot, error) {
 	snap, err := platform.Take()
 	if err != nil {
 		return engine.Result{}, nil, err
 	}
 	if snap.PortErr != nil {
 		fmt.Fprintf(stderr, "warning: ports unavailable: %v\n", snap.PortErr)
+	}
+	if port != nil {
+		return app.BuildForPort(snap, gitinfo.New(), sessions, time.Now(), warnTo(stderr), *port), snap, nil
 	}
 	return app.Build(snap, gitinfo.New(), sessions, time.Now(), warnTo(stderr)), snap, nil
 }
@@ -244,7 +251,8 @@ func port(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "invalid port %q\n", pos[0])
 		return 2
 	}
-	res, snap, err := build(stderr)
+	portNumber := uint32(n)
+	res, snap, err := buildFiltered(loadSessions(stderr), stderr, &portNumber)
 	if err != nil {
 		fmt.Fprintf(stderr, "hobb: %v\n", err)
 		return 1

@@ -2,6 +2,43 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+## 2026-12-31 | Phase 7 preview builds
+
+We combined the open drafts locally at `f8dc47f`. We built the CLI twice
+with Go 1.27.5 on Linux. All six archives had identical SHA-256 digests
+across builds. Each contained the expected executable, README and license.
+We checked the file format and architecture for each target. The extracted
+Linux x64 binary ran `help` and `doctor`. The latter found the system manager
+and both CPU and memory controllers.
+
+These are unsigned local previews. Test the other five binaries on their
+target systems before publishing. WSL and physical GPUs remain untested.
+
+## 2026-12-31 | Phase 6 queue timings
+
+The [paired trials](../bench/results/queue/README.md) found a one-second
+retry delay on short jobs. Retrying after 50 ms and doubling the delay up
+to one second more than doubled throughput with eight workers compared
+with the previous Hobb version. The unmanaged workload was still faster.
+Measure longer builds under memory pressure before changing the defaults
+for automatic reservations.
+
+## 2026-12-31 | Phase 4 destination reservations
+
+We ran `118daf4` on two disposable Daytona Debian 13 machines with four
+logical CPUs and 4 GiB each. Strict mode refused to launch with exit 69
+until the systemd manager could apply the CPU and memory controls.
+
+Two selections on the same pair of reports chose alpha. We submitted two
+four-CPU jobs there through the Daytona CLI with strict limits. The first
+held all CPUs and the second queued. The second started after the first
+finished. All CPUs became available and the queue emptied. See the
+[recorded reports and timestamps](../bench/results/fleet/selection.txt).
+
+Hobb did not log in to either machine. A trusted caller chose the destination
+from a fixed list and requested a reservation there. Keep remote execution
+under the caller's control. Neither machine had a GPU.
+
 ## 2026-12-31 | Phase 5 automatic memory reservations
 
 On a four CPU Daytona Linux sandbox, six warm Go test runs with a 96 MiB

@@ -75,9 +75,10 @@ systemd accepted the settings even when Linux had no controller files for the jo
 ## Command memory estimates
 
 `hobb estimate` is an advisory forecast of memory for a command, based on
-earlier runs recorded by `hobb run --learn`. Learning is off by default:
-without `--learn`, `hobb run` stores nothing. `hobb estimate` only reads the
-stored numbers. It never runs the command, and it never writes files or folders.
+earlier runs recorded by `hobb run --learn`. Estimate learning is off by
+default: without `--learn`, `hobb run` stores no estimate samples.
+`hobb estimate` only reads the stored numbers. It never runs the command, and
+it never writes files or folders.
 
 ```bash
 hobb run --learn --cache warm --mem 512M --require-limits -- go test -count=1 .
@@ -152,13 +153,13 @@ reserve, so a tight cap cannot pull it down. Only `peak`, `success` and
 The range shows how much past peaks differed; it is not a guaranteed bound.
 The next run can use more than the reserve. The estimate never sets `--mem` or
 `--max`. With `--json`, the output has `count`, `low_bytes`, `high_bytes`,
-`reserve_bytes`, `reason`, and when there is no suggestion, `advice`; the byte
-fields are integers.
+`reserve_bytes`, `reserve_mib`, `reason` and `advice`; `advice` is always
+present, and the byte fields and `reserve_mib` are integers.
 
-`--mem` both reserves memory and caps the job at that value. When the peak may
-exceed the reserved amount, use `hobb run --mem <reserve> --max <larger>`: it
-keeps the reserve and kills only above `--max`. Memory used above `--mem` is
-not promised to other jobs.
+`--mem` reserves memory and also caps the job unless you set a higher `--max`.
+When the peak may exceed the reserved amount, use
+`hobb run --mem <reserve> --max <larger>`: it keeps the reserve and kills only
+above `--max`. Memory used above `--mem` is not promised to other jobs.
 
 ## Watching it live
 

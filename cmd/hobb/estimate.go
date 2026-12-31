@@ -16,9 +16,9 @@ type estimateReport struct {
 	LowBytes     uint64 `json:"low_bytes"`
 	HighBytes    uint64 `json:"high_bytes"`
 	ReserveBytes uint64 `json:"reserve_bytes"`
-	ReserveMiB   uint64 `json:"reserve_mib,omitempty"`
+	ReserveMiB   uint64 `json:"reserve_mib"`
 	Reason       string `json:"reason"`
-	Advice       string `json:"advice,omitempty"`
+	Advice       string `json:"advice"`
 }
 
 func estimateCmd(args []string, stdout, stderr io.Writer) int {
@@ -85,7 +85,7 @@ func estimateCmd(args []string, stdout, stderr io.Writer) int {
 	} else {
 		fmt.Fprintf(stdout, "  peak: %s to %s\n", scope.Size(f.Low), scope.Size(f.High))
 	}
-	fmt.Fprintf(stdout, "  reserve: %d MiB (advisory reservation, not a hard cap; use --max for a hard cap)\n", f.Reserve>>20)
+	fmt.Fprintf(stdout, "  reserve: %d MiB (advisory reservation)\n", f.Reserve>>20)
 	fmt.Fprintf(stdout, "  %s\n", f.Reason)
 	fmt.Fprintf(stdout, "  %s\n", advice)
 	return 0
@@ -93,7 +93,7 @@ func estimateCmd(args []string, stdout, stderr io.Writer) int {
 
 func estimateAdvice(f estimate.Forecast, cache string) string {
 	run := "hobb run --cache " + cache + " --mem <size> --learn -- <command>"
-	capNote := "; reservation is advisory, not a hard cap, and --max <size> sets the hard cap"
+	capNote := "; --mem also caps the job unless you set a higher --max"
 	if f.Reserve > 0 {
 		return "run with: " + run + capNote
 	}

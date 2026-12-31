@@ -57,6 +57,9 @@ func TestEstimateJSONUsesSnakeCaseBytesAndCount(t *testing.T) {
 	if s, ok := got["reason"].(string); !ok || s == "" {
 		t.Errorf("reason missing: %v", got["reason"])
 	}
+	if s, ok := got["advice"].(string); !ok || !strings.Contains(s, "--mem also caps the job unless you set a higher --max") {
+		t.Errorf("JSON advice = %v, want --mem cap warning", got["advice"])
+	}
 	for k := range got {
 		if strings.ToLower(k) != k || strings.ContainsAny(k, " -") {
 			t.Errorf("key %q is not snake_case", k)
@@ -116,7 +119,7 @@ func TestEstimateAdviceIncludesCacheMemLearnAndGenericCommand(t *testing.T) {
 			for _, want := range []string{
 				"cache " + cache,
 				"hobb run --cache " + cache + " --mem <size> --learn -- <command>",
-				"--max",
+				"--mem also caps the job unless you set a higher --max",
 			} {
 				if !strings.Contains(said, want) {
 					t.Errorf("output %q does not mention %q", said, want)
@@ -141,10 +144,54 @@ func TestEstimateReportsCountExactMiBReserveAndHardCap(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errs.String())
 	}
 	said := out.String()
-	for _, want := range []string{"count: 5", "reserve: 1280 MiB", "not a hard cap", "--max"} {
+	for _, want := range []string{
+		"count: 5",
+		"reserve: 1280 MiB",
+		"--mem also caps the job unless you set a higher --max",
+		"hobb run --cache warm --mem <size> --learn -- <command>",
+	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("output %q does not mention %q", said, want)
 		}
+	}
+	if n := strings.Count(said, "--mem also caps the job unless you set a higher --max"); n != 1 {
+		t.Errorf("cap advice appears %d times, want once: %q", n, said)
+	}
+	if strings.Contains(said, "not a hard cap") {
+		t.Errorf("output repeats old cap wording: %q", said)
+	}
+	if strings.Contains(said, "go test ./...") {
+		t.Errorf("raw command echoed in output: %q", said)
+	}
+}
+
+func TestEstimateJSONAlwaysHasReserveMiBAndAdvice(t *testing.T) {
+	t.Setenv("HOBB_HOME", t.TempDir())
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	var out, errs bytes.Buffer
+	code := estimateCmd([]string{"--json", "--cache", "warm", "--", "go", "test", "./..."}, &out, &errs)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errs.String())
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("invalid JSON %q: %v", out.String(), err)
+	}
+	for _, key := range []string{"reserve_mib", "advice"} {
+		if _, ok := got[key]; !ok {
+			t.Errorf("JSON missing %q: %s", key, out.String())
+		}
+	}
+	if got["reserve_mib"] != float64(0) {
+		t.Errorf("reserve_mib = %v, want 0", got["reserve_mib"])
+	}
+	if s, ok := got["advice"].(string); !ok || !strings.Contains(s, "--mem also caps the job unless you set a higher --max") {
+		t.Errorf("JSON advice = %v, want --mem cap warning", got["advice"])
+	}
+	if strings.Contains(out.String(), "go test ./...") {
+		t.Errorf("raw command echoed in JSON: %s", out.String())
 	}
 }
 
@@ -197,6 +244,7 @@ func TestEstimateInsufficientHistoryExplainsAndSuggestsLearn(t *testing.T) {
 	for _, want := range []string{
 		"need at least 5",
 		"hobb run --cache unknown --mem <size> --learn -- <command>",
+		"--mem also caps the job unless you set a higher --max",
 	} {
 		if !strings.Contains(said, want) {
 			t.Errorf("output %q does not mention %q", said, want)

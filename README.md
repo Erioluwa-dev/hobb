@@ -44,8 +44,9 @@ start keeps its own exit code. Without the flag, the fallback is unchanged.
 ## Opt-in memory estimates
 
 `hobb estimate` suggests a memory reservation for a command from earlier runs.
-Nothing is recorded by default: only `hobb run --learn` saves a sample, and
-`hobb estimate` only reads. It never runs the command, and it never writes.
+Estimate history is off by default: only `hobb run --learn` saves an estimate
+sample, and `hobb estimate` only reads. It never runs the command, and it never
+writes.
 
 ```bash
 hobb run --learn --cache warm --mem 512M --require-limits -- go test -count=1 .
@@ -61,8 +62,9 @@ successful, measured, uncapped runs, and is refused after a recent capped run
 or when the peak varies too widely.
 
 The estimate is advisory. It never sets `--mem` or `--max`; copy its reserve
-into `--mem` yourself. `--max` is the separate higher kill cap for a run whose
-peak may exceed `--mem`. History covers only fixed command types, in one folder
+into `--mem` yourself, but `--mem` also caps the job unless you set a higher
+`--max`. `--max` is the separate higher kill cap for a run whose peak may
+exceed `--mem`. Estimate history covers only fixed command types, in one folder
 and one cache state; flags and arguments are not grouped separately. Samples
 hold numbers only, and a key keeps its latest 64. See
 [command memory estimates](docs/details.md#command-memory-estimates) for the

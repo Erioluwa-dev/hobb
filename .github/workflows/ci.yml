@@ -127,6 +127,13 @@ jobs:
           try { $report = $raw | ConvertFrom-Json } catch { throw "hobb doctor --json was not valid JSON: $_" }
           if ($report.os -ne 'windows') { throw "hobb doctor os was '$($report.os)', expected windows" }
           if ($report.enforcement_proven -ne $false) { throw "hobb doctor enforcement_proven was '$($report.enforcement_proven)', expected false" }
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'upgrade install failed' }
+          $raw = hobb doctor --json | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'hobb doctor --json failed after upgrade' }
+          try { $report = $raw | ConvertFrom-Json } catch { throw "hobb doctor --json after upgrade was not valid JSON: $_" }
+          if ($report.os -ne 'windows') { throw "hobb doctor os after upgrade was '$($report.os)', expected windows" }
+          if ($report.enforcement_proven -ne $false) { throw "hobb doctor enforcement_proven after upgrade was '$($report.enforcement_proven)', expected false" }
           $server = Start-Process node -PassThru -ArgumentList '-e', 'require(''http'').createServer().listen(3123)'
           Start-Sleep 4
           $out = hobb port 3123 | Out-String

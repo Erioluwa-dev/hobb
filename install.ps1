@@ -54,7 +54,12 @@ try {
         if (-not $smokeOk -or $smokeExit -ne 0) { throw "the rebuilt hobb failed 'hobb help' with exit code $smokeExit" }
 
         if (Test-Path -LiteralPath $exe) {
-            [System.IO.File]::Replace($staging, $exe, $null)
+            try {
+                [System.IO.File]::Replace($staging, $exe, [System.Management.Automation.Language.NullString]::Value)
+            }
+            catch {
+                throw "Could not replace $exe. Close any running hobb process and run this installer again; the existing binary was left in place. $($_.Exception.Message)"
+            }
         }
         else {
             [System.IO.File]::Move($staging, $exe)

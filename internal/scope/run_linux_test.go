@@ -598,3 +598,219 @@ func TestARefusalNamesTheJobItKeepsRoomFor(t *testing.T) {
 	}
 	refused(t, late, "4096 MiB of it for build-apk.sh, which is next in line")
 }
+
+// A failed limit setup gives the promise back, whether it is the slice or the scope.
+func TestAnyLimitSetupFailureReleasesThePlace(t *testing.T) {
+	for name, set := range map[string]func(*box, *scope.Entrance){
+		"limit denied": func(b *box, e *scope.Entrance) {
+			b.fail["limit"] = errors.New("permission denied")
+			_ = os.Remove(filepath.Join(e.CgroupRoot, scope.Slice, "memory.max"))
+		},
+		"scope denied":     func(b *box, _ *scope.Entrance) { b.fail["start"] = errors.New("permission denied") },
+		"move never lands": func(b *box, _ *scope.Entrance) { b.stuck = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			set(b, &e)
+			_, err := e.Start(job1, want("session-a", gib, 1), nil)
+			var r *scope.Refusal
+			if err == nil || errors.As(err, &r) {
+				t.Fatalf("err = %v", err)
+			}
+			got, berr := e.Budget(0)
+			if berr != nil || e.Outstanding() != 0 || len(got.Holding) != 0 || len(got.Waiting) != 0 {
+				t.Errorf("still holds: %+v, budget %+v, err %v", e.Outstanding(), got, berr)
+			}
+		})
+	}
+}
+
+// A waiter whose ledger cannot be read at the end is not left in the queue.
+func TestALedgerThatCannotBeReadForgetsItsWaiter(t *testing.T) {
+	b, e := newRunBox(t)
+	b.available = 0 // the first look queues only
+	lock, err := home.File("budget.json.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held *os.File
+	var unlocked chan struct{}
+	b.onSleep = func() {
+		if held != nil {
+			return
+		}
+		var ferr error
+		held, ferr = os.OpenFile(lock, os.O_CREATE|os.O_RDWR, 0o600)
+		if ferr != nil {
+			t.Fatal(ferr)
+		}
+		if ferr := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); ferr != nil {
+			t.Fatal(ferr)
+		}
+		unlocked = make(chan struct{})
+		go func(f *os.File) {
+			time.Sleep(700 * time.Millisecond)
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			close(unlocked)
+		}(held)
+		b.now = b.now.Add(20 * time.Second)
+	}
+	r := want("session-a", gib, 1)
+	r.Wait = 10 * time.Second
+	_, err = e.Start(job1, r, nil)
+	if held != nil {
+		defer func() {
+			<-unlocked
+			held.Close()
+		}()
+	}
+	refused(t, err, "locked")
+	got, berr := e.Budget(0)
+	if berr != nil || len(got.Waiting) != 0 || len(got.Holding) != 0 {
+		t.Errorf("after failure: %+v, %v", got, berr)
+	}
+}
+
+// A ledger entry that only looks like a hobb scope cannot exempt a job from limits.
+func TestAMisleadingNestedGrantIsNotTrusted(t *testing.T) {
+	const validID = "hobb-session-a-0000beef.scope"
+	for name, c := range map[string]struct {
+		scope, id, session string
+		wantErr            bool
+	}{
+		"another slice": {"/system.slice/agent.service", validID, "session-a", false},
+		"wrong slice":   {"/system.slice/" + validID, validID, "session-a", true},
+		"wrong parent":  {"/hobb.slice/sub/" + validID, validID, "session-a", false},
+		"wrong id":      {"/hobb.slice/other.scope", validID, "session-a", false},
+		"wrong session": {"/hobb.slice/" + validID, validID, "session-b", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			g := scope.Grant{ID: c.id, Session: c.session, Memory: gib, Cap: gib, Pid: job1,
+				Start: uint64(job1), Boot: "boot", Scope: c.scope, At: b.now, CPUs: 1, Sized: true}
+			raw, err := json.Marshal(struct {
+				Grants []scope.Grant `json:"grants"`
+			}{[]scope.Grant{g}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := home.File("budget.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b.cgroups[job2] = c.scope
+			j, err := e.Start(job2, want("session-a", gib, 1), nil)
+			if c.wantErr {
+				if !errors.Is(err, scope.ErrLeft) || j.Nested {
+					t.Errorf("err = %v, job %+v", err, j)
+				}
+				return
+			}
+			if err != nil || j.Nested || b.cgroups[job2] == c.scope || !strings.HasPrefix(b.cgroups[job2], "/hobb.slice/") {
+				t.Errorf("err = %v, job %+v, cgroup %q", err, j, b.cgroups[job2])
+			}
+		})
+	}
+}
+
+type misplaced struct{ *box }
+
+func (m misplaced) StartScope(name, slice string, pid int32, weight, max uint64) error {
+	m.calls = append(m.calls, fmt.Sprintf("start %s %d %d", slice, pid, max))
+	if m.fail["start"] == nil && !m.stuck {
+		m.cgroups[pid] = "/elsewhere.slice/" + name
+	}
+	return m.fail["start"]
+}
+
+// A move that lands the process outside the hobb slice is not a successful setup.
+func TestAMoveOutsideTheSliceIsAFailedSetup(t *testing.T) {
+	b, e := newRunBox(t)
+	e.Systemd = misplaced{b}
+	_, err := e.Start(job1, want("session-a", gib, 1), nil)
+	var r *scope.Refusal
+	if err == nil || errors.As(err, &r) {
+		t.Fatalf("err = %v", err)
+	}
+	got, berr := e.Budget(0)
+	if berr != nil || e.Outstanding() != 0 || len(got.Holding) != 0 || len(got.Waiting) != 0 {
+		t.Errorf("still holds: %+v, budget %+v, err %v", e.Outstanding(), got, berr)
+	}
+}
+
+// A nested run reuses its outer scope, and verification reads that scope's files.
+func TestANestedRunUsesTheScopesRealLimits(t *testing.T) {
+	b, e := newRunBox(t)
+	outer, err := e.Start(job1, want("session-a", 3*gib, 2), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.cgroups[job2] = b.cgroups[job1]
+	in, err := e.Start(job2, want("session-a", 3*gib, 2), nil)
+	if err != nil || !in.Nested || in.ID != outer.ID || in.Scope != outer.Scope {
+		t.Fatalf("job %+v, err %v", in, err)
+	}
+	if err := in.VerifyLimits(); err == nil {
+		t.Fatal("verified a nested job without kernel files")
+	}
+	writeLimits(t, e, in, map[string]string{
+		"memory.max": fmt.Sprintf("%d\n", 3*gib),
+		"cpu.weight": "200\n",
+	})
+	if err := in.VerifyLimits(); err != nil {
+		t.Fatalf("nested job's real limits rejected: %v", err)
+	}
+}
+
+var nestedMismatches = map[string]struct{ outer, inner scope.Request }{
+	"less memory": {want("session-a", 3*gib, 2), want("session-a", 2*gib, 2)},
+	"other cpus":  {want("session-a", 3*gib, 2), want("session-a", 3*gib, 1)},
+	"other cap": {
+		func() scope.Request { r := want("session-a", 3*gib, 2); r.Max = 4 * gib; return r }(),
+		want("session-a", 3*gib, 2),
+	},
+}
+
+// A strict nested run cannot get different limits from the scope it is already in.
+func TestANestedRunWithOtherLimitsIsRejected(t *testing.T) {
+	for name, c := range nestedMismatches {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			if _, err := e.Start(job1, c.outer, nil); err != nil {
+				t.Fatal(err)
+			}
+			b.cgroups[job2] = b.cgroups[job1]
+			calls := len(b.calls)
+			inner := c.inner
+			inner.Strict = true
+			in, err := e.Start(job2, inner, nil)
+			if err == nil || in.Nested || len(b.calls) != calls {
+				t.Errorf("err = %v, job %+v, %d new calls", err, in, len(b.calls)-calls)
+			}
+		})
+	}
+}
+
+// Without strict limits, a nested run keeps its outer scope and limits.
+func TestANestedRunWithoutStrictKeepsItsOuterLimits(t *testing.T) {
+	for name, c := range nestedMismatches {
+		t.Run(name, func(t *testing.T) {
+			b, e := newRunBox(t)
+			outer, err := e.Start(job1, c.outer, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.cgroups[job2] = b.cgroups[job1]
+			calls := len(b.calls)
+			in, err := e.Start(job2, c.inner, nil)
+			if err != nil || !in.Nested || in.ID != outer.ID || in.Scope != outer.Scope ||
+				in.Memory != outer.Memory || in.Cap != outer.Cap || in.CPUs != outer.CPUs ||
+				len(b.calls) != calls {
+				t.Errorf("err = %v, job %+v, outer %+v, %d new calls", err, in, outer, len(b.calls)-calls)
+			}
+		})
+	}
+}

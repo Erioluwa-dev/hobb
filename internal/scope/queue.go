@@ -142,6 +142,8 @@ type Request struct {
 	Max       uint64
 	CPUs      int
 	For, Wait time.Duration
+	// Strict requires a nested job's limits to match the scope it already holds.
+	Strict bool
 }
 
 // Job is a granted request. Its scope holds the process that asked.

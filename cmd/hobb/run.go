@@ -27,6 +27,10 @@ import (
 const (
 	runWait  = 90 * time.Second
 	runLeast = 64 << 20
+	// The exit code that says limits could not be set or verified and the
+	// command did not start: sysexits' EX_UNAVAILABLE, distinct from a busy
+	// machine's 75.
+	exitNoLimits = 69
 	// A shorter job says too little about what the next one needs.
 	hintAfter = 10 * time.Second
 	hintFrom  = 1 << 30
@@ -65,6 +69,7 @@ func (r runner) run(args []string) int {
 	cpus := fs.Int("cpus", 1, "cores the job keeps busy")
 	expect := fs.Duration("for", 0, "how long it will take, as a hint to others")
 	wait := fs.Duration("wait", runWait, "how long to wait for room")
+	require := fs.Bool("require-limits", false, "refuse to run unless hobb can apply and verify the resource limits")
 	session := fs.String("session", "", "who asks; default: found by itself")
 	outside := fs.String(scope.OutsideFlag[2:], "", "used by hobb itself")
 	if err := fs.Parse(args); err != nil {
@@ -74,7 +79,7 @@ func (r runner) run(args []string) int {
 		fmt.Fprintf(r.stderr, "hobb run: "+format+"\n", a...)
 		return 2
 	}
-	req := scope.Request{CPUs: *cpus, For: *expect, Wait: *wait}
+	req := scope.Request{CPUs: *cpus, For: *expect, Wait: *wait, Strict: *require}
 	if *mem != "" {
 		n, err := parseSize(*mem)
 		if err != nil {
@@ -119,7 +124,14 @@ func (r runner) run(args []string) int {
 		// line says.
 		if asked, ok := r.Outside(r.request(req, *session)); ok {
 			if exe, xerr := os.Executable(); xerr == nil {
-				again := []string{"hobb", "run", scope.OutsideFlag, asked, "--wait", wait.String(), "--cpus", strconv.Itoa(*cpus), "--"}
+				again := []string{"hobb", "run", scope.OutsideFlag, asked, "--wait", wait.String(), "--cpus", strconv.Itoa(*cpus)}
+				if *require {
+					if *most != "" {
+						again = append(again, "--max", *most)
+					}
+					again = append(again, "--require-limits")
+				}
+				again = append(again, "--")
 				_ = r.become(exe, append(again, fs.Args()...))
 			}
 		}
@@ -128,6 +140,28 @@ func (r runner) run(args []string) int {
 	if errors.As(err, &refused) {
 		fmt.Fprintf(r.stderr, "hobb: NOT started: %s. `hobb budget` shows who holds what; ask for less, or wait longer in the background with --wait 1h\n", refused.Short)
 		return exitNoRoom
+	}
+	if *require && err != nil {
+		fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be set (--require-limits): %v; this is a setup failure, not a busy machine\n", err)
+		return exitNoLimits
+	}
+	// A service manager may report success while the kernel shows no such
+	// limit. Strict runs read the kernel's own files before starting anything.
+	if *require {
+		if req.Max > 0 && job.Cap > req.Max {
+			if !job.Nested {
+				r.Failed(job)
+			}
+			fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be verified (--require-limits): job cap %s is above --max %s; this is a setup failure, not a busy machine\n", scope.Size(job.Cap), scope.Size(req.Max))
+			return exitNoLimits
+		}
+		if verr := job.VerifyLimits(); verr != nil {
+			if !job.Nested {
+				r.Failed(job)
+			}
+			fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be verified (--require-limits): %v; this is a setup failure, not a busy machine\n", verr)
+			return exitNoLimits
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(r.stderr, "hobb: running without a budget: %v\n", err)
@@ -189,6 +223,9 @@ func (r runner) child(cmd *exec.Cmd, job scope.Job, measured bool) int {
 	defer runtime.UnlockOSThread()
 	dieWithUs(cmd)
 	if err := cmd.Start(); err != nil {
+		if measured {
+			r.Failed(job)
+		}
 		fmt.Fprintf(r.stderr, "hobb run: %v\n", err)
 		return 126
 	}

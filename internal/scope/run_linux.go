@@ -68,8 +68,15 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 	}
 	if l, err := e.peek(); err == nil {
 		for _, g := range l.Grants {
-			if !g.Enter && g.Scope != "" && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
-				return Job{Grant: g, Nested: true}, nil
+			if !g.Enter && e.ownScope(g.Scope, g.ID, g.Session) && (group == g.Scope || strings.HasPrefix(group, g.Scope+"/")) {
+				if r.Strict {
+					if err := e.nestedLimits(g, r); err != nil {
+						return Job{}, err
+					}
+				}
+				j := e.job(g)
+				j.Nested = true
+				return j, nil
 			}
 		}
 	}
@@ -81,6 +88,16 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 		return Job{}, err
 	}
 	return e.land(g, pl)
+}
+
+// ownScope reports whether scope is a live hobb scope of this slice named after
+// its grant and session. A ledger entry that only resembles one grants nothing.
+func (e Entrance) ownScope(scope, id, session string) bool {
+	if scope == "" || !path.IsAbs(scope) || scope != path.Clean(scope) || path.Base(scope) != id || path.Base(path.Dir(scope)) != e.Slice {
+		return false
+	}
+	got, ok := Session(scope)
+	return ok && got == session
 }
 
 // prepare checks what r asks for the process pid, in cgroup group, and makes it
@@ -103,16 +120,30 @@ func (e Entrance) prepare(pid, below int32, id, group string, r Request) (Grant,
 	if !alive {
 		return Grant{}, place{}, fmt.Errorf("no process %d", pid)
 	}
-	g := Grant{ID: id, Session: r.Session, Agent: r.Agent, Label: r.Label, Memory: r.Memory, Sized: r.Memory > 0, Cap: r.Memory,
+	g := Grant{ID: id, Session: r.Session, Agent: r.Agent, Label: r.Label, Sized: r.Memory > 0,
 		CPUs: r.CPUs, Pid: pid, Start: start, Boot: e.Boot(), At: e.Now(), For: r.For}
-	if !g.Sized {
+	g.Memory, g.Cap = e.limits(r, pl.max)
+	return g, pl, nil
+}
+
+func (e Entrance) limits(r Request, plMax uint64) (memory, cap uint64) {
+	if r.Memory > 0 {
+		memory = r.Memory
+	} else {
 		// A guess must never kill a job: it is held, but is not the cap.
-		g.Memory, g.Cap = min(e.MinRoom, pl.max), ScopeMax(pl.max)
+		memory = min(e.MinRoom, plMax)
+		if r.Strict && r.Max > 0 {
+			memory = min(memory, r.Max)
+		}
+	}
+	cap = memory
+	if r.Memory == 0 {
+		cap = ScopeMax(plMax)
 	}
 	if r.Max > 0 {
-		g.Cap = max(g.Memory, min(r.Max, pl.max))
+		cap = max(memory, min(r.Max, plMax))
 	}
-	return g, pl, nil
+	return memory, cap
 }
 
 // land moves the process of a grant just given into its scope.
@@ -125,6 +156,33 @@ func (e Entrance) land(g Grant, pl place) (Job, error) {
 }
 
 func (e Entrance) job(g Grant) Job { return Job{Grant: g, dir: filepath.Join(e.CgroupRoot, g.Scope)} }
+
+// nestedLimits rejects a nested run that asks for limits other than the ones
+// its existing scope already holds. A nested run cannot change them.
+func (e Entrance) nestedLimits(g Grant, r Request) error {
+	wantCap := uint64(0)
+	ok := r.CPUs == g.CPUs
+	switch {
+	case r.Memory == 0 && r.Max == 0:
+		// No memory limit was asked for.
+	default:
+		plMax := uint64(math.MaxUint64)
+		if pl, err := e.place(); err == nil {
+			plMax = pl.max
+		}
+		_, wantCap = e.limits(r, plMax)
+		if r.Memory == 0 {
+			ok = ok && g.Cap == wantCap
+		} else {
+			ok = ok && r.Memory == g.Memory && g.Cap == wantCap
+		}
+	}
+	if ok {
+		return nil
+	}
+	return fmt.Errorf("nested job asks for memory %s, cap %s, %d cpus, but its scope has memory %s, cap %s, %d cpus: %w",
+		Size(r.Memory), Size(wantCap), r.CPUs, Size(g.Memory), Size(g.Cap), g.CPUs, ErrLeft)
+}
 
 // free is nil for a process that may be moved. One in a service, or in a unit
 // other than its agent's, belongs there: outside it would escape that unit's
@@ -174,6 +232,7 @@ func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(
 			return nil
 		case errors.Is(err, errBusy) && late:
 			// Others hold promises we could not read, so going ahead is no answer.
+			e.forget(*g)
 			return &Refusal{err.Error()}
 		case err != nil && !errors.Is(err, errBusy):
 			e.forget(*g)

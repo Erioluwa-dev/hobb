@@ -94,9 +94,9 @@ func (e Entrance) Await(pid int32, asked string, wait time.Duration, waiting fun
 		if b, err := os.ReadFile(file); err == nil {
 			_ = json.Unmarshal(b, &l) // an unreadable one lists nothing
 		}
-		if group, err := e.Cgroup(pid); err == nil && path.Base(group) == p.ID {
+		if group, err := e.Cgroup(pid); err == nil {
 			for _, g := range l.Grants {
-				if g.ID == p.ID {
+				if g.ID == p.ID && e.ownScope(g.Scope, g.ID, p.Session) && group == g.Scope {
 					return e.job(g), nil
 				}
 			}
@@ -260,6 +260,9 @@ func (s *server) admit(a asker, q *queued) (err error) {
 	if path.Base(group) == p.ID {
 		q.done = true // its place from before this watcher started
 		return nil
+	}
+	if slices.Contains(strings.Split(group, "/"), s.e.Slice) {
+		return fmt.Errorf("already in %s: %w", s.e.Slice, ErrLeft)
 	}
 	_, agent, _ := s.e.nearest(a.pid)
 	q.g, q.pl, err = s.e.prepare(a.pid, a.pid, p.ID, group, Request{Session: p.Session, Agent: agent, Label: label.From(p.Label), Memory: p.Memory, Max: p.Max, CPUs: p.CPUs, For: p.For})

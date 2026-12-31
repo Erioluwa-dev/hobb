@@ -372,3 +372,133 @@ func (t *Tracker) UpdateSources(now time.Time, readings []Reading, successful []
 	}
 	return t.UpdateResult(now, Result{Readings: readings, Sources: sources, Complete: complete})
 }
+
+func TestBriefCalmDipDoesNotResetPendingBottleneckHold(t *testing.T) {
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.Update(t0, []Reading{Bottleneck(true, "job a", "a")})
+	if a := tr.Update(t0.Add(4*time.Minute), []Reading{Bottleneck(false, "calm")}); len(a) != 0 {
+		t.Fatalf("calm dip alerted: %+v", a)
+	}
+	if a := tr.Update(t0.Add(4*time.Minute+15*time.Second), []Reading{Bottleneck(true, "job a", "a")}); len(a) != 0 {
+		t.Fatalf("resumed too early: %+v", a)
+	}
+	if a := tr.Update(t0.Add(5*time.Minute), []Reading{Bottleneck(true, "job a", "a")}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("dip delayed the alert: %+v", a)
+	}
+}
+
+func TestFlappingBottleneckStaysQuiet(t *testing.T) {
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	for i := 0; i <= 20; i++ {
+		at := t0.Add(time.Duration(i) * time.Minute)
+		bad := i%2 == 0
+		if a := tr.Update(at, []Reading{Bottleneck(bad, "job a", "a")}); len(a) != 0 {
+			t.Fatalf("flapping alerted at %s: %+v", at.Sub(t0), a)
+		}
+	}
+}
+
+func TestLongReaderOutageRestartsPendingBottleneckHold(t *testing.T) {
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.UpdateResult(t0, Result{Readings: []Reading{Bottleneck(true, "job a", "a")}, Sources: map[string]bool{"bottleneck": true}})
+	if a := tr.UpdateResult(t0.Add(time.Hour), Result{Sources: map[string]bool{"bottleneck": true}, Readings: []Reading{Bottleneck(true, "job a", "a")}}); len(a) != 0 {
+		t.Fatalf("alerted from an old sample: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(time.Hour+5*time.Minute), Result{Sources: map[string]bool{"bottleneck": true}, Readings: []Reading{Bottleneck(true, "job a", "a")}}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("hold did not restart: %+v", a)
+	}
+}
+
+func TestLongReaderOutageWhileWarningOpenRestartsEscalation(t *testing.T) {
+	r := Rule{Warn: 5, Crit: 10, Clear: 2, Hold: 30 * time.Second}
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.UpdateResult(t0, Result{Readings: []Reading{reading("x", 6, r, "x")}, Sources: map[string]bool{"sensor:": true}})
+	if a := tr.UpdateResult(t0.Add(30*time.Second), Result{Readings: []Reading{reading("x", 6, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("initial alert: %+v", a)
+	}
+	tr.UpdateResult(t0.Add(45*time.Second), Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}})
+	if a := tr.UpdateResult(t0.Add(2*time.Minute), Result{Sources: map[string]bool{"sensor:": false}}); len(a) != 0 {
+		t.Fatalf("during outage: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(2*time.Minute+15*time.Second), Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 0 {
+		t.Fatalf("escalated from a stale timer: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(2*time.Minute+45*time.Second), Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 1 || a[0].Level != Critical {
+		t.Fatalf("escalation hold did not restart: %+v", a)
+	}
+}
+
+func TestLongReaderOutageWhileCriticalOpenRestartsRecovery(t *testing.T) {
+	r := Rule{Warn: 5, Crit: 10, Clear: 2, Hold: 30 * time.Second}
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.UpdateResult(t0, Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}})
+	if a := tr.UpdateResult(t0.Add(30*time.Second), Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 1 || a[0].Level != Critical {
+		t.Fatalf("initial alert: %+v", a)
+	}
+	tr.UpdateResult(t0.Add(45*time.Second), Result{Readings: []Reading{reading("x", 6, r, "x")}, Sources: map[string]bool{"sensor:": true}})
+	if a := tr.UpdateResult(t0.Add(2*time.Minute), Result{Sources: map[string]bool{"sensor:": false}}); len(a) != 0 {
+		t.Fatalf("during outage: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(2*time.Minute+15*time.Second), Result{Readings: []Reading{reading("x", 6, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 0 {
+		t.Fatalf("stepped down from a stale timer: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(2*time.Minute+45*time.Second), Result{Readings: []Reading{reading("x", 6, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("step down hold did not restart: %+v", a)
+	}
+}
+
+func TestLongReaderOutageResetsDiskRecoveryTimer(t *testing.T) {
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	if a := tr.UpdateResult(t0, Result{Readings: []Reading{reading("disk", 96, spaceRule, "disk")}, Sources: map[string]bool{"disk:*": true}}); len(a) != 1 || a[0].Level != Critical {
+		t.Fatalf("initial alert: %+v", a)
+	}
+	tr.UpdateResult(t0.Add(time.Minute), Result{Readings: []Reading{reading("disk", 94, spaceRule, "disk")}, Sources: map[string]bool{"disk:*": true}})
+	if a := tr.UpdateResult(t0.Add(2*time.Minute), Result{Sources: map[string]bool{"disk:*": false}}); len(a) != 0 {
+		t.Fatalf("during outage: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(7*time.Minute), Result{Readings: []Reading{reading("disk", 94, spaceRule, "disk")}, Sources: map[string]bool{"disk:*": true}}); len(a) != 0 {
+		t.Fatalf("stepped down from a stale timer: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(12*time.Minute), Result{Readings: []Reading{reading("disk", 94, spaceRule, "disk")}, Sources: map[string]bool{"disk:*": true}}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("step down hold did not restart: %+v", a)
+	}
+}
+
+func TestLongReaderOutagePreservesOpenCriticalAlert(t *testing.T) {
+	r := Rule{Warn: 5, Crit: 10, Clear: 2, Hold: 30 * time.Second}
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.UpdateResult(t0, Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}})
+	if a := tr.UpdateResult(t0.Add(30*time.Second), Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 1 || a[0].Level != Critical {
+		t.Fatalf("initial alert: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(2*time.Minute), Result{Sources: map[string]bool{"sensor:": false}}); len(a) != 0 {
+		t.Fatalf("during outage: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(2*time.Minute+15*time.Second), Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 0 {
+		t.Fatalf("open alert replayed after outage: %+v", a)
+	}
+	if a := tr.UpdateResult(t0.Add(remind+2*time.Minute+15*time.Second), Result{Readings: []Reading{reading("x", 11, r, "x")}, Sources: map[string]bool{"sensor:": true}}); len(a) != 1 || a[0].Level != Critical || !a[0].Repeat {
+		t.Fatalf("open alert reminder: %+v", a)
+	}
+}
+
+func TestSparseValidReadingsKeepEscalationHold(t *testing.T) {
+	r := Rule{Warn: 5, Crit: 10, Clear: 2, Hold: 30 * time.Second}
+	var tr Tracker
+	t0 := time.Unix(0, 0)
+	tr.Update(t0, []Reading{reading("x", 6, r, "x")})
+	if a := tr.Update(t0.Add(30*time.Second), []Reading{reading("x", 6, r, "x")}); len(a) != 1 || a[0].Level != Warning {
+		t.Fatalf("initial alert: %+v", a)
+	}
+	tr.Update(t0.Add(45*time.Second), []Reading{reading("x", 11, r, "x")})
+	if a := tr.Update(t0.Add(2*time.Minute+30*time.Second), []Reading{reading("x", 11, r, "x")}); len(a) != 1 || a[0].Level != Critical {
+		t.Fatalf("sparse reading dropped escalation hold: %+v", a)
+	}
+}

@@ -174,6 +174,40 @@ func TestWhatAWaitingJobIsTold(t *testing.T) {
 	}
 }
 
+func TestANestedWatcherRequestStaysInItsScope(t *testing.T) {
+	for name, below := range map[string]bool{
+		"its own scope":  false,
+		"a child cgroup": true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newOutsideBox(t)
+			outer, _ := b.asks(30, Request{Session: "codex-one", Memory: 2 << 30, CPUs: 1})
+			b.round(outer)
+			if b.groups[30] != "/hobb.slice/"+outer.plea.ID || b.e.Outstanding() != 2<<30 {
+				t.Fatalf("outer not placed: %s, %d", b.groups[30], b.e.Outstanding())
+			}
+			if below {
+				b.groups[30] += "/inner"
+			}
+			p := plea{Name("codex-one", 0xdeadbeef), "codex-one", "", 2 << 30, 0, 1, 0}
+			raw, err := json.Marshal(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			group, caps := b.groups[30], len(b.caps)
+			b.round(asker{30, 30, p})
+			if len(b.caps) != caps || b.groups[30] != group || b.e.Outstanding() != 2<<30 {
+				t.Errorf("made a second place: %v, %s, outstanding %d", b.caps, b.groups[30], b.e.Outstanding())
+			}
+			_, err = b.e.Await(30, string(raw), time.Minute, nil)
+			var r *Refusal
+			if err == nil || errors.As(err, &r) || !strings.Contains(err.Error(), "already in hobb.slice") {
+				t.Errorf("%v", err)
+			}
+		})
+	}
+}
+
 func TestARequestIsNotTrusted(t *testing.T) {
 	b := newOutsideBox(t)
 	good, _ := b.asks(30, Request{Session: "codex-one", Memory: 1 << 30, CPUs: 1})

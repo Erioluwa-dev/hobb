@@ -167,9 +167,11 @@ func (e Entrance) move(pl place, name string, pid int32, cpuWeight, memoryMax ui
 		return err
 	}
 	// The move happens after the call returns, and memory the command takes
-	// before it lands is outside the cap.
+	// before it lands is outside the cap. It must land in this slice, not just
+	// under a familiar name.
+	want := pl.scope(e.Slice, name)
 	for end := e.Now().Add(movePatience); ; e.Sleep(moveEvery) {
-		if c, err := e.Cgroup(pid); err == nil && path.Base(c) == name {
+		if c, err := e.Cgroup(pid); err == nil && c == want {
 			return nil
 		}
 		if !e.Now().Before(end) {

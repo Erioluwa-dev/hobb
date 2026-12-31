@@ -43,9 +43,10 @@ const usage = `usage:
   hobb advise [--json]       is the machine short of anything, whose job is behind it, what to do,
                                   and is there room to start more work
   hobb budget [--json]       how much CPU and memory you may use now, who holds what, and who waits
-  hobb run [--mem <size>] [--max <size>] [--cpus <n>] [--for <duration>] [--wait <duration>] -- <command>
+  hobb run [--mem <size>] [--max <size>] [--cpus <n>] [--for <duration>] [--wait <duration>] [--require-limits] -- <command>
                                   wait for a turn, then run the command with that much kept for it;
-                                  exit 75 means no room within --wait (90s) and it was not started
+                                  exit 75 means no room within --wait (90s) and it was not started;
+                                  --require-limits refuses to run if limits cannot be set or verified (exit 69)
   hobb connect [--remove] [--yes]
                                   teach Codex, Command Code, Mistral Vibe and other agents to use hobb
   hobb admit --json --pid <n> --id <text> | --release <lease>

@@ -46,21 +46,34 @@ type Result struct {
 	Item    Item
 	Killed  []model.Process
 	Skipped []Skip
+	// killedAt is a conservative upper bound on when each killed pid was
+	// signalled, taken just before the kill call. Sweep spares any child whose
+	// creation time is at or after this bound, so a pid recycled while the kill
+	// call is in flight cannot have its new children mistaken for late children.
+	// The cost is that a genuine child spawned in the same millisecond as the
+	// cutoff is also spared.
+	killedAt map[int32]int64
 }
 
 // Execute kills every killable item in plan order. A pid is killed only if
 // its creation time still matches the snapshot, so a pid recycled since the
 // snapshot is never hit.
 func Execute(plan Plan, k Killer) []Result {
+	return execute(plan, k, time.Now)
+}
+
+func execute(plan Plan, k Killer, now func() time.Time) []Result {
 	var out []Result
 	for _, it := range plan.Killable() {
-		r := Result{Item: it}
+		r := Result{Item: it, killedAt: map[int32]int64{}}
 		for _, p := range it.Order {
+			at := now().UnixMilli()
 			if reason := killOne(k, p.ProcInfo); reason != "" {
 				r.Skipped = append(r.Skipped, Skip{p.Pid, reason})
 				continue
 			}
 			r.Killed = append(r.Killed, p)
+			r.killedAt[p.Pid] = at
 		}
 		out = append(out, r)
 	}
@@ -69,7 +82,10 @@ func Execute(plan Plan, k Killer) []Result {
 
 // killOne returns why p was not killed; "" when it was.
 func killOne(k Killer, p model.ProcInfo) string {
-	if p.Created == 0 {
+	if p.Pid <= 0 {
+		return "invalid pid in the snapshot, so identity is uncertain"
+	}
+	if p.Created <= 0 {
 		return "creation time was unreadable in the snapshot, so pid reuse cannot be ruled out"
 	}
 	err := k.Kill(p.Pid, p.Created)
@@ -96,16 +112,33 @@ const sweepRounds = 5
 // A child counts only if it was created after since and before its parent
 // was killed, so a child that predates the plan (and was left out of the
 // group on purpose) and a child of a recycled parent pid are both spared.
+//
+// Each generation's cutoff is taken before signalling that process, not after
+// the kill call returns. A pid can be recycled while the kill call is in
+// flight, and the child then counts as a late child of the old process if the
+// cutoff is taken after the call returns. Since process creation times have
+// millisecond resolution, a child born in the same millisecond as the cutoff
+// is ambiguous and is spared: that can leave a genuine late child alive, which
+// is the conservative trade over killing a recycled pid's child.
 func Sweep(results []Result, k Killer, list func() ([]model.ProcInfo, error), since time.Time) error {
+	return sweep(results, k, list, since, time.Now)
+}
+
+func sweep(results []Result, k Killer, list func() ([]model.ProcInfo, error), since time.Time, now func() time.Time) error {
 	type parent struct {
 		result   int
+		created  int64
 		killedAt int64
 	}
 	parents := map[int32]parent{}
-	cutoff := time.Now().UnixMilli()
+	cutoff := now().UnixMilli()
 	for i, r := range results {
 		for _, p := range r.Killed {
-			parents[p.Pid] = parent{i, cutoff}
+			at := r.killedAt[p.Pid]
+			if at == 0 {
+				at = cutoff
+			}
+			parents[p.Pid] = parent{i, p.Created, at}
 		}
 	}
 	if len(parents) == 0 {
@@ -123,17 +156,29 @@ func Sweep(results []Result, k Killer, list func() ([]model.ProcInfo, error), si
 			if _, done := parents[p.Pid]; !ok || done || tried[p.Pid] {
 				continue
 			}
-			if p.Created < since.UnixMilli() || p.Created > par.killedAt {
+			r := &results[par.result]
+			if p.Created <= 0 {
+				tried[p.Pid] = true
+				r.Skipped = append(r.Skipped, Skip{p.Pid, "spawned after the plan; " + killOne(k, p)})
+				continue
+			}
+			// A child must be created after its parent and before that parent
+			// died; otherwise it belongs to an earlier or recycled pid.
+			if p.Created < since.UnixMilli() || p.Created < par.created || p.Created >= par.killedAt {
 				continue
 			}
 			tried[p.Pid] = true
 			found = true
-			r := &results[par.result]
+			at := now().UnixMilli()
 			reason := killOne(k, p)
 			switch reason {
 			case "":
+				if r.killedAt == nil {
+					r.killedAt = map[int32]int64{}
+				}
+				r.killedAt[p.Pid] = at
 				r.Killed = append(r.Killed, model.Process{ProcInfo: p})
-				parents[p.Pid] = parent{par.result, time.Now().UnixMilli()}
+				parents[p.Pid] = parent{par.result, p.Created, at}
 			case "already gone":
 			default:
 				r.Skipped = append(r.Skipped, Skip{p.Pid, "spawned after the plan; " + reason})
@@ -253,9 +298,9 @@ type Outcome struct {
 // and the MCP server, so both log the same way.
 func Carry(plan Plan, k Killer, list func() ([]model.ProcInfo, error), since time.Time, logPath string, now func() time.Time) Outcome {
 	var out Outcome
-	out.Results = Execute(plan, k)
+	out.Results = execute(plan, k, now)
 	if list != nil {
-		out.SweepErr = Sweep(out.Results, k, list, since)
+		out.SweepErr = sweep(out.Results, k, list, since, now)
 	}
 	for i, r := range out.Results {
 		for _, p := range r.Killed {

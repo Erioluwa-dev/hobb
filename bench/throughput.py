@@ -74,13 +74,15 @@ def _open_pidfd(pid):
 def _wait_exit(proc, deadline, stop, pidfd):
     """Wait for exit until deadline or stop; return True once the process exited."""
     if pidfd is not None:
+        poller = select.poll()
+        poller.register(pidfd, select.POLLIN)
         while True:
             if stop.is_set():
                 return False
             left = deadline - time.monotonic()
             if left <= 0:
                 return False
-            ready, _, _ = select.select([pidfd], [], [], min(left, 0.05))
+            ready = poller.poll(math.ceil(min(left, 0.05) * 1000))
             if ready:
                 return True
     while True:

@@ -106,11 +106,11 @@ class RunJob(unittest.TestCase):
 
     def test_falls_back_when_pidfd_is_unavailable(self):
         stop = threading.Event()
-        with mock.patch.object(t.os, "pidfd_open", None):
+        with mock.patch.object(t.os, "pidfd_open", None, create=True):
             rc, timed_out, _ = t.run_job(
                 [sys.executable, "-c", "pass"], 5, os.environ, stop)
         self.assertEqual((rc, timed_out), (0, False))
-        with mock.patch.object(t.os, "pidfd_open", side_effect=OSError("unsupported")):
+        with mock.patch.object(t.os, "pidfd_open", side_effect=OSError("unsupported"), create=True):
             started = time.monotonic()
             rc, timed_out, _ = t.run_job(
                 [sys.executable, "-c", "import time; time.sleep(30)"], 0.2, os.environ, stop)

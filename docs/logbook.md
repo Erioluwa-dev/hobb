@@ -2,6 +2,18 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+## 2026-12-31 | Phase 5 automatic memory reservations
+
+On a four CPU Daytona Linux sandbox, six warm Go test runs with a 96 MiB
+allocation suggested 151 MiB. A cold run had no history and refused to start.
+We paired fixed 512 MiB reservations with automatic reservations for 80,
+96, 112 and 160 MiB allocations. Both policies used a 512 MiB cap. All eight
+runs finished. Automatic reservations were 151, 151, 151 and 164 MiB.
+After the last run the range was too wide for another suggestion.
+
+Keep this opt-in. The command type alone cannot predict a change in input
+size. Test cold builds and multiple projects before considering a default.
+
 ## 2026-12-31 | Phase 2 memory estimates
 
 We tried the advisory estimate on Linux at `c171844`. The test allocated

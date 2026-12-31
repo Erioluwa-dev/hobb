@@ -95,6 +95,26 @@ kernel's cgroup v2 `memory.peak` file. On other systems or without the manager,
 `--learn` records nothing and `hobb estimate` only reads whatever samples
 already exist.
 
+### Automatic reservations and queue estimates
+
+After five valid runs, `hobb estimate` reports median unused reserved memory
+and suggests a CPU count by rounding up the 90th percentile of CPU time
+divided by elapsed time. Check `has_usage_history` before using the unused
+byte count. A zero CPU suggestion means there is no recommendation.
+The operator still sets `--cpus`.
+
+See [the opt-in example](../README.md#reserve-memory-automatically-on-linux).
+Use `--cache warm` or `--cache cold`. The command checks the estimate once
+before it queues. A reservation can be smaller than the hard limit. Changes
+in arguments can change demand even when the command type stays the same.
+A job can still hit its cap.
+
+When holders provide `--for`, `hobb budget` can estimate when enough CPU
+and memory will be free for the first waiting job. JSON reports
+`first_wait_estimate_ns` in nanoseconds. Hobb omits the estimate if a
+duration is missing or overdue, or the releases cannot explain the wait.
+This assumes no other job passes the waiter and no new pressure appears.
+
 ### Grouping and the cache state
 
 - The key is a hash of three things: the absolute cleaned working directory,
@@ -111,7 +131,7 @@ already exist.
   and cache state share one history. Different folders, command types or
   cache states do not.
 - `--cache` accepts only `unknown`, `cold` or `warm`. It defaults to `unknown`,
-  is allowed only with `--learn`, and must match between the run and the
+  works with `--learn` or `--auto`, and must match between the run and the
   estimate. Hobb does not infer it, and one state never reads another state's
   samples.
 - That hash is an unsalted SHA-256 of the cleaned directory, command type

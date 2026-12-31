@@ -46,11 +46,12 @@ const usage = `usage:
   hobb estimate [--json] [--cache unknown|cold|warm] -- <command>
                                   predict the command's memory from recorded runs; only reads, never runs
                                   the command or writes, and explains when history is not enough;
-  hobb run [--mem <size>] [--max <size>] [--cpus <n>] [--for <duration>] [--wait <duration>] [--require-limits] [--learn] -- <command>
+  hobb run [--mem <size> | --auto --cache cold|warm] [--max <size>] [--cpus <n>] [--for <duration>] [--wait <duration>] [--require-limits] [--learn] -- <command>
                                   wait for a turn, then run the command with that much kept for it;
                                   exit 75 means no room within --wait (90s) and it was not started;
                                   --require-limits refuses to run if limits cannot be set or verified (exit 69);
-                                  --learn records the run's measured peak and CPU time for hobb estimate
+                                  --learn records the run's measured peak and CPU time for hobb estimate;
+                                  --auto uses the learned reserve as --mem and always requires --max, --cpus, a known --cache and strict limits
   hobb connect [--remove] [--yes]
                                   teach Codex, Command Code, Mistral Vibe and other agents to use hobb
   hobb admit --json --pid <n> --id <text> | --release <lease>

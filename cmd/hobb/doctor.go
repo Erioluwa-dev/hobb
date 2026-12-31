@@ -214,7 +214,15 @@ func doctorNextStep(rep DoctorReport) string {
 	const check = "run " + limits + "; it reports exit 69 and NOT started if limits cannot be set or verified."
 	const notProven = " Enforcement is not proven by this read-only check."
 	if !rep.Prerequisites.Linux {
-		return "Linux resource controls (systemd and cgroup v2) are unavailable on this platform; other hobb commands such as kill still work. On a Linux host with systemd and cgroup v2, " + check + notProven
+		const linuxCheck = " On a Linux host with systemd and cgroup v2, " + check + notProven
+		switch rep.OS {
+		case "windows":
+			return "Windows supports doctor, ps, port, kill, du, ask and claim. Linux resource controls (systemd and cgroup v2) are unavailable here." + linuxCheck
+		case "darwin":
+			return "macOS is build-only: runtime untested and no process termination. Linux resource controls (systemd and cgroup v2) are unavailable here." + linuxCheck
+		default:
+			return "This platform is build-only: runtime untested and no process termination. Linux resource controls (systemd and cgroup v2) are unavailable here." + linuxCheck
+		}
 	}
 	if !rep.PrerequisitesMet {
 		if rep.WSL && !rep.Prerequisites.Systemd {

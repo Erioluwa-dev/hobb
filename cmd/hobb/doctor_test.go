@@ -203,12 +203,38 @@ func TestDoctorWindowsReportsLinuxControlsUnavailable(t *testing.T) {
 	if strings.Contains(joined, "observation-only") {
 		t.Errorf("missing falsely calls the platform observation-only: %q", joined)
 	}
-	for _, want := range []string{"Linux resource", "--require-limits", "exit 69", "NOT started"} {
+	for _, want := range []string{"Windows supports", "kill", "Linux resource", "--require-limits", "exit 69", "NOT started"} {
 		if !strings.Contains(got.NextStep, want) {
 			t.Errorf("next_step %q lacks %q", got.NextStep, want)
 		}
 	}
-	for _, unwanted := range []string{"observation-only", "To prove enforcement with"} {
+	for _, unwanted := range []string{"observation-only", "To prove enforcement with", "build-only", "no process termination"} {
+		if strings.Contains(got.NextStep, unwanted) {
+			t.Errorf("next_step %q contains %q", got.NextStep, unwanted)
+		}
+	}
+}
+
+func TestDoctorDarwinReportsBuildOnlyAndNoTermination(t *testing.T) {
+	p := doctorProbe{
+		goos:   "darwin",
+		goarch: "arm64",
+		wsl:    func() bool { return false },
+		git:    func() DoctorGit { return DoctorGit{Available: true, Path: "/usr/bin/git"} },
+		systemd: func() DoctorSystemd {
+			return DoctorSystemd{Applicable: false}
+		},
+		cgroup: func() DoctorCgroupV2 {
+			return DoctorCgroupV2{Applicable: false, Controllers: []string{}}
+		},
+	}
+	got := buildDoctorReport(p)
+	for _, want := range []string{"build-only", "runtime untested", "no process termination", "Linux resource", "--require-limits", "exit 69", "NOT started"} {
+		if !strings.Contains(got.NextStep, want) {
+			t.Errorf("next_step %q lacks %q", got.NextStep, want)
+		}
+	}
+	for _, unwanted := range []string{"still work", "kill", "Windows supports"} {
 		if strings.Contains(got.NextStep, unwanted) {
 			t.Errorf("next_step %q contains %q", got.NextStep, unwanted)
 		}

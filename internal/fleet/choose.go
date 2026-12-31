@@ -77,7 +77,7 @@ func Choose(in []Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (
 }
 
 func validate(s Snapshot, now time.Time) error {
-	if err := validateHost(s.Host); err != nil {
+	if err := ValidateHost(s.Host); err != nil {
 		return err
 	}
 	if s.At.IsZero() {
@@ -104,7 +104,7 @@ func validate(s Snapshot, now time.Time) error {
 	return nil
 }
 
-func validateHost(host string) error {
+func ValidateHost(host string) error {
 	if len(host) < 1 || len(host) > maxHostLen {
 		return fmt.Errorf("host alias length %d outside 1..%d", len(host), maxHostLen)
 	}

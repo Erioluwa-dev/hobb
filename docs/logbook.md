@@ -2,6 +2,30 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+## 2026-12-31 | Phase 2 memory estimates
+
+We tried the advisory estimate on Linux at `c171844`. The test allocated
+a 96 MiB byte slice and wrote one byte every 4 KiB. We ran
+`go test -count=1 .` in a temporary module. The first run warmed the build
+cache without `--learn`. The estimate still showed zero samples.
+
+We then recorded six runs with `--learn --cache warm --mem 512M`.
+After five runs, Hobb suggested 147 MiB. The sixth run left that suggestion
+unchanged. We fixed the reservation at 147 MiB and kept a 512 MiB cap
+with `--max 512M` for the next ten runs. All ten succeeded. None exceeded
+the reservation. The cold cache group still had zero samples.
+
+| Runs | Peak memory per run in MiB |
+| --- | --- |
+| Initial six | 114.2, 113.8, 114.3, 115.1, 116.9, 114.6 |
+| Next ten | 118.1, 112.6, 113.9, 114.7, 112.3, 113.6, 115.5, 113.9, 114.5, 115.8 |
+
+This exercise used a small test with stable memory demand. It measured no
+throughput gain. Before enabling automatic reservations, compare predictions
+against fixed reservations on changing workloads, including cold builds,
+larger test suites and jobs that hit their caps. Count underestimates and
+failed jobs as well as unused reservations.
+
 ## 2026-12-31 | Interrupting a job during a marker write
 
 The first 24-hour attempt stopped at start 240. The test read a marker

@@ -8,7 +8,7 @@ import (
 func TestParentsMatchFullScan(t *testing.T) {
 	pid := int32(os.Getpid())
 	chain, err := Parents(pid)
-	if err != nil || len(chain) < 2 {
+	if err != nil || len(chain) == 0 || (pid != 1 && len(chain) < 2) {
 		t.Fatalf("chain: %+v %v", chain, err)
 	}
 	all, err := List()

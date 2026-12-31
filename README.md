@@ -66,10 +66,21 @@ and path aliases such as symlinks get different keys and split the history.
 cannot. A suggestion needs five successful, measured, uncapped runs, and is
 refused after a recent capped run or when the peak varies too widely.
 
-The estimate is advisory. It never sets `--mem` or `--max`; copy its reserve
-into `--mem` yourself, but `--mem` also caps the job unless you set a higher
-`--max`. `--max` is the separate higher kill cap for a run whose peak may
-exceed `--mem`. Estimate history covers only fixed command types, in one folder
+### Reserve memory automatically on Linux
+
+After at least five comparable successful runs, try the experimental mode.
+
+```bash
+hobb run --auto --learn --cache warm --cpus 1 --max 512M -- go test -count=1 .
+```
+
+Hobb uses the estimate for the reservation. You still choose the CPU count,
+cache state and hard memory limit. Use a limit that can cover a larger run.
+Hobb refuses to start if the estimate is missing, exceeds the limit, or
+if Linux cannot enforce the limits. Use an explicit `--mem` instead of
+`--auto` to collect more samples. Omit `--learn` to leave history unchanged.
+
+Estimate history covers only fixed command types, in one folder
 and one cache state; flags and arguments are not grouped separately. Samples
 hold numbers only, and a key keeps its latest 64. See
 [command memory estimates](docs/details.md#command-memory-estimates) for the

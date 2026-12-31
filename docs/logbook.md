@@ -2,6 +2,25 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+Before each phase PR and before starting the next phase, report what changed,
+what passed, what remains untested and what comes next. Keep PRs in draft.
+
+## 2026-12-31 | Phase 3 installation and platform checks
+
+We started this phase on main at `260edae` so it can be reviewed independently
+of the Phase 2 draft. We installed Hobb under a temporary Linux home, ran
+`hobb doctor --json` with and without Git and systemctl on PATH, then removed
+the install. Both reports parsed. Neither created a state directory or claimed
+that the machine had enforced limits.
+
+Linux tests and race checks passed. A slow directory read sometimes left
+`hobb reclaim` reporting a complete result after the deadline. The regression
+test passed 15 consecutive runs after the fix.
+
+The CLI compiled for Linux, Windows and macOS on x64 and ARM64. These were
+temporary builds. Windows installer and upgrade tests need a Windows runner.
+Native macOS and WSL testing, package managers and release binaries remain open.
+
 ## 2026-12-31 | Final milestone after Phase 4
 
 Build versioned Hobb binaries so developers can install the CLI without Go.

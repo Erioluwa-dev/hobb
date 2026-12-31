@@ -41,6 +41,47 @@ quota. Code 75 still means no room within `--wait`. A command that does
 start keeps its own exit code. Without the flag, the fallback is unchanged.
 [How the shared budget works](docs/details.md#one-budget-for-every-agent).
 
+## Pick a host across machines (advisory)
+
+`hobb fleet` compares a few trusted machines and suggests which one has room.
+It only advises. It never starts a job, copies a binary or installs anything;
+each host uses the hobb already installed there.
+
+```bash
+hobb fleet snapshot --host local --gpu --disk
+hobb fleet snapshot --host buildbox --gpu --disk
+hobb fleet snapshot --host local | hobb fleet choose --mem 1G --cpus 1
+```
+
+`hobb fleet snapshot --host NAME [--gpu] [--disk]` prints one small JSON line
+for that host. `hobb fleet choose --mem 1G --cpus 1 [--gpu-mem 1G] [--json]`
+reads snapshots from stdin and prints the chosen host name, or exits 75 when
+none fit. A snapshot is used for 30 seconds. Timestamps up to 2 seconds ahead
+of your clock are accepted. Hosts with waiting jobs are skipped. Among the
+rest it picks the most free memory, then the most free CPUs, then the first
+name alphabetically.
+
+Use a fixed list of trusted local names and SSH aliases, and do not use
+`eval`. For example:
+
+```bash
+{
+  hobb fleet snapshot --host local --gpu
+  ssh buildbox hobb fleet snapshot --host buildbox --gpu
+} | hobb fleet choose --mem 1G --cpus 1 --gpu-mem 1G
+```
+
+Then start the job yourself on the host it names, and check there again:
+
+```bash
+hobb run --mem 1G --cpus 1 --require-limits -- <command>
+```
+
+`--require-limits` refuses to start (exit 69) if hobb cannot apply and verify
+limits. A snapshot is only a hint because another job may start first. See
+[fleet capacity](docs/details.md#fleet-capacity) for the JSON fields, optional
+GPU and disk readings, and the shared package interface.
+
 ## What it does by itself
 
 With the Claude Code plugin and the watcher installed (Linux):

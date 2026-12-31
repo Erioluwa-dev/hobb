@@ -292,6 +292,26 @@ func TestOutOfTimeSaysWhatIsIncomplete(t *testing.T) {
 	}
 }
 
+func TestDeadlineCountsAfterReadDirEvenIfTimerLags(t *testing.T) {
+	b := newBox(t)
+	if err := os.MkdirAll(b.scratch(ended, "slow"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.cfg.Budget = 100 * time.Millisecond
+	now := time.Now()
+	b.cfg.Clock = func() time.Time { return now }
+	b.cfg.ReadDir = func(p string) ([]fs.DirEntry, error) {
+		if filepath.Base(p) == "slow" {
+			now = now.Add(200 * time.Millisecond)
+		}
+		return os.ReadDir(p)
+	}
+	it := b.item(b.scan(), scratch, filepath.Join(b.claude, "-p", ended))
+	if it.Complete || it.Verdict == reclaim.CanGo {
+		t.Errorf("%+v", it)
+	}
+}
+
 func TestCachesFollowTheirEnvOverrides(t *testing.T) {
 	b := newBox(t)
 	other := t.TempDir()

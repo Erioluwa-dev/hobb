@@ -1,0 +1,18 @@
+{"host":"alpha","at":"2026-12-31T16:57:22.241129626Z","memory_free_bytes":2513580032,"memory_total_bytes":4124213248,"cpus_free":4,"cpus":4,"waiting":0,"gpu_free_bytes":null,"disk_read_bytes_per_sec":null,"disk_write_bytes_per_sec":null}
+{"host":"beta","at":"2026-12-31T16:57:23.611503594Z","memory_free_bytes":2513567744,"memory_total_bytes":4124213248,"cpus_free":4,"cpus":4,"waiting":0,"gpu_free_bytes":null,"disk_read_bytes_per_sec":null,"disk_write_bytes_per_sec":null}
+alpha
+alpha
+start1-1798736244705282795
+{"host":"busy","at":"2026-12-31T16:57:25.9850867Z","memory_free_bytes":2244882432,"memory_total_bytes":4124213248,"cpus_free":0,"cpus":4,"waiting":1,"gpu_free_bytes":null,"disk_read_bytes_per_sec":null,"disk_write_bytes_per_sec":null}
+end1-1798736246707245937
+start2-1798736247702105455
+end2-1798736249704114416
+{
+  "memory_free_bytes": 2513518592,
+  "memory_total_bytes": 4124213248,
+  "cpus_free": 4,
+  "cpus": 4,
+  "unreserved_bytes": 81920,
+  "holding": [],
+  "waiting": []
+}

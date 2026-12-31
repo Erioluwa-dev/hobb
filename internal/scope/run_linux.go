@@ -20,7 +20,10 @@ import (
 	"github.com/Erioluwa-dev/hobb/internal/model"
 )
 
-const askEvery = time.Second
+const (
+	askFirst = 50 * time.Millisecond
+	askEvery = time.Second
+)
 
 // Caller names who asks: the session's id and its agent's kind. An agent that
 // was started by another has the ids of both in its environment, so the nearest
@@ -223,8 +226,8 @@ func (e Entrance) detached(group string, pid int32) bool {
 
 // wait queues g until it is granted, and fills in when it was and its scope.
 func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(Budget)) error {
-	told := false
-	for end := e.Now().Add(patience); ; e.Sleep(min(askEvery, end.Sub(e.Now()))) {
+	told, pause := false, askFirst
+	for end := e.Now().Add(patience); ; {
 		granted, err := e.ask(g, pl)
 		late := !e.Now().Before(end)
 		switch {
@@ -249,6 +252,8 @@ func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(
 				waiting(b)
 			}
 		}
+		e.Sleep(min(pause, end.Sub(e.Now())))
+		pause = min(2*pause, askEvery)
 	}
 }
 

@@ -41,6 +41,33 @@ quota. Code 75 still means no room within `--wait`. A command that does
 start keeps its own exit code. Without the flag, the fallback is unchanged.
 [How the shared budget works](docs/details.md#one-budget-for-every-agent).
 
+## Opt-in memory estimates
+
+`hobb estimate` suggests a memory reservation for a command from earlier runs.
+Nothing is recorded by default: only `hobb run --learn` saves a sample, and
+`hobb estimate` only reads. It never runs the command, and it never writes.
+
+```bash
+hobb run --learn --cache warm --mem 512M --require-limits -- go test -count=1 .
+hobb estimate --json --cache warm -- go test -count=1 .
+```
+
+`--cache` is the cache state you choose for the run: `unknown`, `cold` or `warm`.
+Each is kept separately, and none falls back to another. `--learn` records the
+run's peak memory and CPU time after it ends, including failed runs, but only
+when hobb ran it in its own memory scope. `hobb estimate` prints the observed
+range and a suggested reserve, or why it cannot. A suggestion needs five
+successful, measured, uncapped runs, and is refused after a recent capped run
+or when the peak varies too widely.
+
+The estimate is advisory. It never sets `--mem` or `--max`; copy its reserve
+into `--mem` yourself. `--max` is the separate higher kill cap for a run whose
+peak may exceed `--mem`. History covers only fixed command types, in one folder
+and one cache state; flags and arguments are not grouped separately. Samples
+hold numbers only, and a key keeps its latest 64. See
+[command memory estimates](docs/details.md#command-memory-estimates) for the
+supported commands, stored units and removal.
+
 ## What it does by itself
 
 With the Claude Code plugin and the watcher installed (Linux):

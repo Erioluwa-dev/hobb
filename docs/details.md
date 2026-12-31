@@ -72,6 +72,94 @@ job's cgroup and rejects missing or different values. It does not verify a hard
 CPU quota. In the [Daytona pilot](logbook.md#daytona-pilot-on-december-30),
 systemd accepted the settings even when Linux had no controller files for the job.
 
+## Command memory estimates
+
+`hobb estimate` is an advisory forecast of memory for a command, based on
+earlier runs recorded by `hobb run --learn`. Learning is off by default:
+without `--learn`, `hobb run` stores nothing. `hobb estimate` only reads the
+stored numbers. It never runs the command, and it never writes files or folders.
+
+```bash
+hobb run --learn --cache warm --mem 512M --require-limits -- go test -count=1 .
+hobb estimate --json --cache warm -- go test -count=1 .
+```
+
+The first command runs under the shared budget with a 512 MB cap and records
+one sample when the job ends, including a failed job. `--require-limits` makes
+hobb refuse to start (exit 69) if it cannot apply and verify the limits. A run
+that hobb could not cap, or that reuses an outer scope, is not recorded.
+
+### Grouping and the cache state
+
+- The key is a hash of three things: the absolute cleaned working directory,
+  the command type and the selected cache state. Raw paths, arguments and the
+  environment are not stored.
+- The supported command types are `go test`, `go build`, `cargo test`,
+  `cargo build`, `npm test`, `npm run build`, `npm run test`, `yarn test`,
+  `yarn build`, `yarn run build`, `pnpm test`, `pnpm build`, `pnpm run build`,
+  `bun test` and `bun run build`. Any other command is refused.
+- The program name must match exactly. Full paths, wrappers such as `bash -c`
+  or `env`, and other subcommands are refused.
+- Flags and arguments after the command type are not part of the key. For
+  example, `go test -race ./...` and `go test -count=1 .` in the same folder
+  and cache state share one history. Different folders, command types or
+  cache states do not.
+- `--cache` accepts only `unknown`, `cold` or `warm`. It defaults to `unknown`,
+  is allowed only with `--learn`, and must match between the run and the
+  estimate. Hobb does not infer it, and one state never reads another state's
+  samples.
+
+### What a sample holds
+
+Each sample is one JSON line with these fields: `peak`, `reserved`, `cap`,
+`cpu`, `elapsed`, `success` and `capped`. The file holds numbers and booleans
+only: no command text, arguments, paths, environment or session ids.
+
+- `peak`, `reserved` and `cap` are byte counts. `peak` is the job's memory
+  high-water mark from the kernel's cgroup `memory.peak`. `reserved` is the
+  memory kept by `--mem`. `cap` is the job's kill limit, from `--mem`, `--max`
+  or the default cap.
+- `cpu` is the command's CPU time, user plus system, including work of children
+  it waited for. It is a Go duration stored as integer nanoseconds, not a
+  percentage. `elapsed` is wall-clock time, also a duration in integer
+  nanoseconds.
+- `success` is true when the job exited with code 0. `capped` is true when the
+  kernel killed a process at the job's limit.
+- Samples are kept in the `estimate` folder inside hobb's state folder
+  (`$HOBB_HOME`, else `$XDG_STATE_HOME/hobb` or `~/.local/state/hobb`),
+  readable by you only. Each key keeps the latest 64 samples; new ones push
+  older ones out. To remove all estimate history, delete the `estimate` folder
+  in the state folder. [History](#history) is separate.
+
+### How it decides
+
+`hobb estimate` prints the lowest and highest observed peak, a reserve, or a
+reason no reservation is suggested. There is no suggestion when:
+
+- any of the latest five stored samples is capped;
+- any successful uncapped sample has a peak of zero;
+- there are fewer than five successful, uncapped, measured samples with a peak
+  above zero;
+- the peak varies too widely: the highest minus the lowest is more than half
+  the lowest;
+- the reserve would overflow.
+
+Otherwise the reserve is the highest observed peak plus 25%, rounded up to a
+whole MiB, with a 64 MiB floor. The stored `cap` is never used to shrink the
+reserve, so a tight cap cannot pull it down. Only `peak`, `success` and
+`capped` affect the forecast.
+
+The range shows how much past peaks differed; it is not a guaranteed bound.
+The next run can use more than the reserve. The estimate never sets `--mem` or
+`--max`. With `--json`, the output has `count`, `low_bytes`, `high_bytes`,
+`reserve_bytes`, `reason`, and when there is no suggestion, `advice`; the byte
+fields are integers.
+
+`--mem` both reserves memory and caps the job at that value. When the peak may
+exceed the reserved amount, use `hobb run --mem <reserve> --max <larger>`: it
+keeps the reserve and kills only above `--max`. Memory used above `--mem` is
+not promised to other jobs.
+
 ## Watching it live
 
 `hobb top` shows the machine on one screen and refreshes every 2 seconds. It only

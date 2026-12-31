@@ -67,7 +67,8 @@ at night while everyone sleeps.
 
 ## Install
 
-You need Linux with systemd and [Go](https://go.dev/dl/) 1.27 or later.
+Installing from source needs Go 1.27 or later. Full runtime features need
+Linux with systemd. See [Platforms](#platforms) for the full matrix.
 
 **One command** sets up everything:
 
@@ -124,8 +125,20 @@ In auto and bypass permission modes that is all. In the other modes, heavy
 commands are left alone until you
 [allow two lines in your settings](docs/details.md#which-commands-get-grouped-and-permission-modes).
 
-On Windows, `install.ps1` installs the commands that work there: `ps`, `port`,
-`kill`, `du`, `ask` and `claim`.
+On Windows, `install.ps1` builds the binary and installs the supported
+commands. See [Platforms](#platforms).
+
+## Platforms
+
+| Platform | What works |
+|---|---|
+| Linux | The full CLI runs here. Resource limits need systemd and the cgroup v2 CPU and memory controllers. |
+| Windows | The installer supports `doctor`, `ps`, `port`, `kill`, `du`, `ask` and `claim`. Hobb checks process identity through Windows handles. |
+| WSL | Hobb checks for WSL and reports whether it can reach systemd. We have not tested it inside WSL. |
+| macOS | We cross-compile for Intel and Apple silicon. Native operation is untested. Hobb refuses to terminate processes on macOS. |
+
+Run [`hobb doctor --json`](docs/details.md#doctor) to check a machine before
+starting a job. Use `hobb run --require-limits` when the job must have limits.
 
 ## Use it yourself
 
@@ -140,6 +153,7 @@ hobb limit <pid>        # make a job yield CPU; --undo takes it off
 hobb worktrees --size   # who uses each worktree, and what it would free
 hobb reclaim            # what could be deleted, biggest first
 hobb health             # disk, memory, pressure and failed services
+hobb doctor             # read-only checks: OS/arch, WSL, git, systemd, cgroup v2; never starts jobs
 hobb help               # everything else
 ```
 
@@ -150,6 +164,13 @@ real time. The photo build waits until the tests end. The heavy jobs are stand-i
 that only use CPU and memory. Click for the full-size video.*
 
 `kill`, `limit` and `archive` show their plan first and act with `--yes`.
+
+`hobb doctor --json` reports missing tools without starting a job. A successful
+probe cannot verify the settings Linux will apply to a specific job. To check
+the memory limit and CPU weight before launch, use
+`hobb run --require-limits --mem 1G --cpus 1 -- <command>`. Exit 69 with
+`NOT started` means Hobb could not set or verify the limits.
+[Doctor details](docs/details.md#doctor).
 
 Agents get the same through MCP, plus a way to ask each other before stopping a
 server.
@@ -202,7 +223,8 @@ It is young. It runs on its author's server, where capping and archiving have
 worked in real sessions. Slowing a CPU hog without being asked has so far run only
 in tests and dry runs. Claude Code and Codex have used it for real work; the other
 agents named above have not. Every change is tested on Linux and Windows, with a real
-install on each. macOS has not been tried. The replay check gets all 55
+install on each. macOS builds only and has no runtime support; see
+[Platforms](#platforms). The replay check gets all 55
 made-up situations right, including 13 of 13 alert cases. These are synthetic
 decision tests, separate from real reliability.
 

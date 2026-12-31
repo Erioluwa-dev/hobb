@@ -41,6 +41,7 @@ type Config struct {
 	ReadDir   func(string) ([]fs.DirEntry, error) // nil: os.ReadDir
 	Budget    time.Duration
 	Now       time.Time
+	Clock     func() time.Time // nil: time.Now
 }
 
 const budget = 20 * time.Second
@@ -155,10 +156,16 @@ func worktrees(roots []string, wait time.Duration) ([]archive.Worktree, []string
 type inode struct{ dev, ino uint64 }
 
 type scanner struct {
-	cfg   Config
-	ctx   context.Context
-	seen  map[inode]bool // files already counted in an earlier item
-	notes []string
+	cfg      Config
+	ctx      context.Context
+	clock    func() time.Time
+	deadline time.Time
+	seen     map[inode]bool // files already counted in an earlier item
+	notes    []string
+}
+
+func (s *scanner) outOfTime() bool {
+	return s.ctx.Err() != nil || !s.clock().Before(s.deadline)
 }
 
 // measured is one folder's walk, with what looking inside it found.
@@ -221,7 +228,7 @@ walk:
 	for len(stack) > 0 {
 		rel := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if s.ctx.Err() != nil {
+		if s.outOfTime() {
 			m.Complete = false
 			break
 		}
@@ -232,10 +239,14 @@ walk:
 				m.Unreadable = append(m.Unreadable, cmp.Or(rel, "."))
 			}
 		}
+		if s.outOfTime() {
+			m.Complete = false
+			break
+		}
 		var head, objects, refs bool
 		inGit := slices.Contains(strings.Split(rel, "/"), ".git")
 		for _, e := range ents {
-			if s.ctx.Err() != nil {
+			if s.outOfTime() {
 				m.Complete = false
 				break walk
 			}
@@ -584,10 +595,14 @@ func (s *scanner) logs() []Item {
 
 // Scan reads what cfg names and never changes it.
 func Scan(cfg Config) Report {
+	clock := cfg.Clock
+	if clock == nil {
+		clock = time.Now
+	}
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Budget)
 	defer cancel()
-	s := &scanner{cfg: cfg, ctx: ctx, seen: map[inode]bool{}}
+	s := &scanner{cfg: cfg, ctx: ctx, clock: clock, deadline: clock().Add(cfg.Budget), seen: map[inode]bool{}}
 	r := Report{}
 	// In this order for the time limit: what needs looking inside comes first.
 	for _, g := range []struct {

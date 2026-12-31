@@ -133,6 +133,25 @@ at night while everyone sleeps.
 
 ## Install
 
+### Preview binaries
+
+On Linux with Bash, Python 3 and the Go version in `go.mod`, run
+`bash scripts/package.sh preview ./dist` to build six CLI archives and
+`SHA256SUMS`. Use a fresh output directory for each build.
+
+Choose `amd64` for Intel or AMD x64 and `arm64` for ARM64. The macOS
+archive uses the name `darwin`. Compare the archive digest to the checksum
+you received through a trusted channel. Use `sha256sum` on Linux,
+`shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
+
+Extract into a new directory. Run `./hobb help` and `./hobb doctor` there
+before replacing an existing binary. On Windows run `.\hobb.exe help`
+and `.\hobb.exe doctor`. Keep your old binary until you verify the upgrade.
+These unsigned previews contain the CLI, license and README. Use the source
+installer for the watcher and agent integrations.
+
+### Source installation
+
 Installing from source needs Go 1.27 or later. Full runtime features need
 Linux with systemd. See [Platforms](#platforms) for the full matrix.
 
@@ -262,6 +281,12 @@ for the rest nothing happens by itself. In a sandbox such as Codex's,
 | Hooks, skill and MCP tools | `claude plugin uninstall hobb@hobb` |
 
 ## How well it works
+
+The [queue benchmark](bench/results/queue/README.md) ran 512 short Go tests.
+With eight workers on four logical CPUs, the median time for a batch of
+eight managed jobs fell from 1.27 seconds to 0.62 seconds. Unmanaged jobs
+took 0.42 seconds in the second trial. The change did not improve the
+smaller worker counts.
 
 On a shared four-core Linux machine, the median time for a repeated `agents`
 request fell from 254 ms to 26 ms. The MCP server uses recent CPU readings

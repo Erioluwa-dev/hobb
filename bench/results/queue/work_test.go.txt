@@ -1,0 +1,8 @@
+package trial
+import ("testing";"runtime";"os";"strconv")
+func TestWork(t *testing.T) {
+ n,_:=strconv.Atoi(os.Getenv("MIB")); if n==0{n=96}
+ b:=make([]byte,n<<20)
+ for i:=0;i<len(b);i+=4096 { b[i]=1 }
+ runtime.KeepAlive(b)
+}

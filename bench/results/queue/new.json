@@ -1,0 +1,2887 @@
+{
+ "command": [
+  "go",
+  "test",
+  "-count=1",
+  "."
+ ],
+ "hobb": "/usr/local/bin/new",
+ "machine": {
+  "cpus": 4,
+  "kernel": "6.18.57"
+ },
+ "options": {
+  "agents": [
+   1,
+   2,
+   4,
+   8
+  ],
+  "pairs": 4,
+  "jobs": 8,
+  "timeout": 45.0,
+  "mem": "256M",
+  "cpus": 1,
+  "quick": false
+ },
+ "runs": [
+  {
+   "agents": 1,
+   "arm": "unmanaged",
+   "pair": 0,
+   "started_at": 1798736538.1905663,
+   "wall_s": 0.9217633590000105,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 31244.461736083907,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 2.6310000009743817e-05,
+     "duration_s": 0.1158595360000163,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.1159103829999708,
+     "duration_s": 0.1140691020000304,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.2300014179999721,
+     "duration_s": 0.1151181950000364,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.34513924300000554,
+     "duration_s": 0.11498465500000066,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.46014142399997127,
+     "duration_s": 0.11574595600001203,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.5759059590000106,
+     "duration_s": 0.1144968029999518,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.6904221419999885,
+     "duration_s": 0.11565261599997712,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.806093245999989,
+     "duration_s": 0.11557098500003349,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 1,
+   "arm": "hobb",
+   "pair": 0,
+   "started_at": 1798736539.1130497,
+   "wall_s": 1.3156604779999839,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 21890.146038118164,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 2.178299996558053e-05,
+     "duration_s": 0.16401485000000093,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.1640543389999607,
+     "duration_s": 0.16404769899997973,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.3281239809999761,
+     "duration_s": 0.16547453900000164,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.49361836899998934,
+     "duration_s": 0.16460226999998895,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.6582533380000086,
+     "duration_s": 0.1640263369999957,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.8222981330000039,
+     "duration_s": 0.16402415399994652,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.9863405039999975,
+     "duration_s": 0.16474426299998868,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 1.1511026139999672,
+     "duration_s": 0.16443474900000865,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 1,
+   "arm": "hobb",
+   "pair": 1,
+   "started_at": 1798736540.4294534,
+   "wall_s": 1.3131675899999777,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 21931.70180205292,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 2.3876000000200293e-05,
+     "duration_s": 0.16426062799996544,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.16430332199996656,
+     "duration_s": 0.16406524600000694,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.32838586299999406,
+     "duration_s": 0.16409796400000687,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.49250384800001257,
+     "duration_s": 0.16400793000002523,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.6565312959999687,
+     "duration_s": 0.16412574499997845,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.8206766920000064,
+     "duration_s": 0.16407032300003266,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.9847640899999988,
+     "duration_s": 0.16414109899994855,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 1.148922094999989,
+     "duration_s": 0.16415162399999872,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 1,
+   "arm": "unmanaged",
+   "pair": 1,
+   "started_at": 1798736541.743556,
+   "wall_s": 0.9261458389999575,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 31096.61436377875,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.058999996914281e-05,
+     "duration_s": 0.11503688400000556,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.11509530099999665,
+     "duration_s": 0.11564353300002495,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.23075720099996033,
+     "duration_s": 0.11590288200000032,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.3466812149999896,
+     "duration_s": 0.11549350799998592,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.4621928299999922,
+     "duration_s": 0.11601169499999742,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.5782246649999934,
+     "duration_s": 0.11487438899996505,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.6931185939999978,
+     "duration_s": 0.11765941500004828,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.8107962070000099,
+     "duration_s": 0.11527605199995605,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 1,
+   "arm": "unmanaged",
+   "pair": 2,
+   "started_at": 1798736542.670602,
+   "wall_s": 1.0232309459999556,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 28146.138574664696,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.5497999963117763e-05,
+     "duration_s": 0.11551618200002167,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.11558106899997256,
+     "duration_s": 0.1658464970000182,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.2814480259999641,
+     "duration_s": 0.11627176500002179,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.39774061199995003,
+     "duration_s": 0.16407956599999807,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.5618391769999675,
+     "duration_s": 0.11399691399998346,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.6758562209999468,
+     "duration_s": 0.11568284200001244,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.7915588129999946,
+     "duration_s": 0.11623313799998414,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.9078116489999957,
+     "duration_s": 0.11533380800000259,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 1,
+   "arm": "hobb",
+   "pair": 2,
+   "started_at": 1798736543.6947355,
+   "wall_s": 1.3140715860000114,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 21916.614214044617,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 3.95989999901758e-05,
+     "duration_s": 0.16408607600004643,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.164149612000017,
+     "duration_s": 0.1644673579999676,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.3286352469999656,
+     "duration_s": 0.16402887099997088,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.4926831770000035,
+     "duration_s": 0.1640798180000047,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.656782211999996,
+     "duration_s": 0.16428432400005022,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.8210842930000126,
+     "duration_s": 0.16417035200004193,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.9852736340000092,
+     "duration_s": 0.16462631599995348,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 1.1499181579999913,
+     "duration_s": 0.16405758399997694,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 1,
+   "arm": "hobb",
+   "pair": 3,
+   "started_at": 1798736545.009823,
+   "wall_s": 1.313100519000045,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 21932.822037060676,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 1.4982000038799015e-05,
+     "duration_s": 0.16435747299999548,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.1643900520000443,
+     "duration_s": 0.1640171930000065,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.32842533200005164,
+     "duration_s": 0.16409318800003803,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.49253726800003506,
+     "duration_s": 0.16407361799997489,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.656629133000024,
+     "duration_s": 0.16410600599999725,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.8207538770000156,
+     "duration_s": 0.16409104399997432,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.9848631180000211,
+     "duration_s": 0.16398718900001086,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 1.1488673919999997,
+     "duration_s": 0.16413944699996819,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 1,
+   "arm": "unmanaged",
+   "pair": 3,
+   "started_at": 1798736546.3239186,
+   "wall_s": 0.9229499580000038,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 31204.292009946526,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 2.791200000729077e-05,
+     "duration_s": 0.11540599700003895,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 0.11545049400001517,
+     "duration_s": 0.1145696230000226,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.23004018599999654,
+     "duration_s": 0.11581550099998594,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.3458742049999728,
+     "duration_s": 0.11628399300002457,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.462177607000001,
+     "duration_s": 0.11559169599996721,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.5777874799999836,
+     "duration_s": 0.11433679300000676,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.6921453250000127,
+     "duration_s": 0.11490587700001242,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.8070721029999959,
+     "duration_s": 0.11579196600001751,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "unmanaged",
+   "pair": 0,
+   "started_at": 1798736547.2479234,
+   "wall_s": 0.6688553050000223,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 43058.64031384043,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 5.205799999430383e-05,
+     "duration_s": 0.1677863650000404,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00010915399997202258,
+     "duration_s": 0.16624573499996131,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 1,
+     "start_s": 0.16637628099999802,
+     "duration_s": 0.1661684190000301,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.16784653499996693,
+     "duration_s": 0.16681113200002073,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 1,
+     "start_s": 0.3325643090000199,
+     "duration_s": 0.16697148299999753,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.3346741920000227,
+     "duration_s": 0.16774635500001978,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.4995542489999707,
+     "duration_s": 0.16588587500001495,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.5024429000000055,
+     "duration_s": 0.1663224600000035,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "hobb",
+   "pair": 0,
+   "started_at": 1798736547.9182332,
+   "wall_s": 0.6580307140000059,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 43766.9540148543,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.921400000057474e-05,
+     "duration_s": 0.16445032299998275,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 9.742599996798162e-05,
+     "duration_s": 0.16431749299999865,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 1,
+     "start_s": 0.16443486899999016,
+     "duration_s": 0.16434214999998176,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.16452221999998073,
+     "duration_s": 0.1641639629999645,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.328704891999962,
+     "duration_s": 0.16428816000001234,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 1,
+     "start_s": 0.32879641899995704,
+     "duration_s": 0.16428258100000903,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.493011297999999,
+     "duration_s": 0.16492889999994986,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 1,
+     "start_s": 0.4930988399999592,
+     "duration_s": 0.1645611190000409,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "hobb",
+   "pair": 1,
+   "started_at": 1798736548.5777645,
+   "wall_s": 0.7071766920000186,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 40725.32413158102,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 3.2899000018460356e-05,
+     "duration_s": 0.16419467999998005,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 9.840699999585922e-05,
+     "duration_s": 0.16436290100000406,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.16424601599999278,
+     "duration_s": 0.16418372300000783,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 1,
+     "start_s": 0.16448172900004465,
+     "duration_s": 0.16403275699997266,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.3284479559999909,
+     "duration_s": 0.16436831999999413,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 1,
+     "start_s": 0.3285346160000131,
+     "duration_s": 0.16419691200002262,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.49275126800000635,
+     "duration_s": 0.2143421490000037,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.49283476300001894,
+     "duration_s": 0.163998724999999,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "unmanaged",
+   "pair": 1,
+   "started_at": 1798736549.2863655,
+   "wall_s": 0.6701362249999647,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 42976.3366396161,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.721099998050704e-05,
+     "duration_s": 0.16899903299997732,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 9.188799998582908e-05,
+     "duration_s": 0.16721761200000174,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 1,
+     "start_s": 0.16732898899999782,
+     "duration_s": 0.16682086700001264,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.16906349899994666,
+     "duration_s": 0.16862173699996674,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 1,
+     "start_s": 0.3341681429999994,
+     "duration_s": 0.16706523300001663,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.337704384999995,
+     "duration_s": 0.16621018100005358,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.5012538569999947,
+     "duration_s": 0.1650959910000438,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.5039322429999515,
+     "duration_s": 0.16611715200002664,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "unmanaged",
+   "pair": 2,
+   "started_at": 1798736549.9580781,
+   "wall_s": 0.6683936419999554,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 43088.38114292224,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.2212999971980025e-05,
+     "duration_s": 0.16626399199998332,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00022850199997037635,
+     "duration_s": 0.1674264449999896,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.16632606499996427,
+     "duration_s": 0.16628277999996044,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 1,
+     "start_s": 0.16766279899997016,
+     "duration_s": 0.16594578500001944,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.3326276029999917,
+     "duration_s": 0.1660597750000079,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 1,
+     "start_s": 0.3336177269999894,
+     "duration_s": 0.16693015100003095,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.4987067579999689,
+     "duration_s": 0.16814465199996675,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 1,
+     "start_s": 0.5005544979999854,
+     "duration_s": 0.1678122129999906,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "hobb",
+   "pair": 2,
+   "started_at": 1798736550.628041,
+   "wall_s": 0.709391863999997,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 40598.15380121151,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 1,
+     "start_s": 3.753599997935453e-05,
+     "duration_s": 0.1640558409999926,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 8.712999999715976e-05,
+     "duration_s": 0.16422833899997613,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 1,
+     "start_s": 0.1641142880000075,
+     "duration_s": 0.16462786800002505,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 0,
+     "start_s": 0.16432318199997553,
+     "duration_s": 0.21531661999995322,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 1,
+     "start_s": 0.3287614559999952,
+     "duration_s": 0.16403558100000737,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.37965866000001824,
+     "duration_s": 0.16450006799999528,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.4928166660000102,
+     "duration_s": 0.16417752300003485,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.5441782369999828,
+     "duration_s": 0.16510394300001963,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "hobb",
+   "pair": 3,
+   "started_at": 1798736551.338997,
+   "wall_s": 0.6593999179999628,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 43676.07458513761,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 3.5292999996272556e-05,
+     "duration_s": 0.16451358799997706,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 8.536799998637434e-05,
+     "duration_s": 0.1647066869999776,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.16456856999997171,
+     "duration_s": 0.1647474279999983,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 1,
+     "start_s": 0.1648104230000058,
+     "duration_s": 0.16417786400000978,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 1,
+     "start_s": 0.32900686499999665,
+     "duration_s": 0.16447937699996373,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.32933532699996704,
+     "duration_s": 0.16398589600004243,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.49334131399996295,
+     "duration_s": 0.16597465800003874,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 1,
+     "start_s": 0.49350529999998116,
+     "duration_s": 0.16542160900002045,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 2,
+   "arm": "unmanaged",
+   "pair": 3,
+   "started_at": 1798736551.9999807,
+   "wall_s": 0.6685734220000086,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 43076.79463812073,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 1,
+     "start_s": 5.140700000083598e-05,
+     "duration_s": 0.16685186299997667,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 9.830699997337433e-05,
+     "duration_s": 0.1667158190000464,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 0,
+     "start_s": 0.16683492800001432,
+     "duration_s": 0.17026516199996422,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 1,
+     "start_s": 0.16692266999996264,
+     "duration_s": 0.16490386300000637,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 1,
+     "start_s": 0.3318454409999845,
+     "duration_s": 0.16645736200001693,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.3371154419999698,
+     "duration_s": 0.1654465159999745,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.4983202689999757,
+     "duration_s": 0.1670165599999791,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.50259059199999,
+     "duration_s": 0.1659257850000131,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "unmanaged",
+   "pair": 0,
+   "started_at": 1798736552.6702745,
+   "wall_s": 0.44285201099995675,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 65033.01167125741,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.810199999383258e-05,
+     "duration_s": 0.2251572749999582,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00010459699996090421,
+     "duration_s": 0.22341290899998967,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.0001585779999686565,
+     "duration_s": 0.21973889100001998,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00027960899996060107,
+     "duration_s": 0.2230196200000023,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 2,
+     "start_s": 0.21991663699998298,
+     "duration_s": 0.22008922700001676,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 3,
+     "start_s": 0.22331767699995453,
+     "duration_s": 0.21738022499999943,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.22352402599995003,
+     "duration_s": 0.21712992900000927,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.22521754499996405,
+     "duration_s": 0.2175966290000133,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "hobb",
+   "pair": 0,
+   "started_at": 1798736553.1150646,
+   "wall_s": 0.4819641050000314,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 59755.48739256863,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 5.541300004097138e-05,
+     "duration_s": 0.21551205299999765,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.0001011020000305507,
+     "duration_s": 0.21613724100001264,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.000140250000015385,
+     "duration_s": 0.21573716000000331,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00025244800002610646,
+     "duration_s": 0.21703783099997054,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 0,
+     "start_s": 0.21558734600000662,
+     "duration_s": 0.21549295500000198,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 2,
+     "start_s": 0.2158830289999969,
+     "duration_s": 0.21433372600000666,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.21625061100002085,
+     "duration_s": 0.2641716219999921,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 3,
+     "start_s": 0.21729838200002405,
+     "duration_s": 0.2646345869999891,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "hobb",
+   "pair": 1,
+   "started_at": 1798736553.5992525,
+   "wall_s": 0.48019160699999475,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 59976.05868192593,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 5.810700002939484e-05,
+     "duration_s": 0.2661512610000045,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 2,
+     "start_s": 0.00011995900001693371,
+     "duration_s": 0.2648073850000401,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 1,
+     "start_s": 0.00016274400002203038,
+     "duration_s": 0.2657334240000182,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.0002844360000153756,
+     "duration_s": 0.21526372099998525,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 3,
+     "start_s": 0.21557938400002286,
+     "duration_s": 0.16534050699999625,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 2,
+     "start_s": 0.2649461930000143,
+     "duration_s": 0.21432015700003149,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 1,
+     "start_s": 0.26591623800004527,
+     "duration_s": 0.21407680099997606,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.26623464499999727,
+     "duration_s": 0.2138906929999962,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "unmanaged",
+   "pair": 1,
+   "started_at": 1798736554.081612,
+   "wall_s": 0.44250187599999435,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 65084.46983397731,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.5438000029207615e-05,
+     "duration_s": 0.2211590000000001,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 8.939399998553199e-05,
+     "duration_s": 0.21800114500001655,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00013297999998940213,
+     "duration_s": 0.21666866799995432,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00018396600000869512,
+     "duration_s": 0.2212353250000092,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 2,
+     "start_s": 0.21682090600000947,
+     "duration_s": 0.2151738860000023,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 1,
+     "start_s": 0.21810920799998712,
+     "duration_s": 0.21921321299998908,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.22121493399998826,
+     "duration_s": 0.21713132100001076,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 3,
+     "start_s": 0.2214356549999934,
+     "duration_s": 0.2210143339999604,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "unmanaged",
+   "pair": 2,
+   "started_at": 1798736554.5263054,
+   "wall_s": 0.44176921799999036,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 65192.410033422995,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 1,
+     "start_s": 5.094599998756166e-05,
+     "duration_s": 0.21621047000002136,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 0,
+     "start_s": 9.402099999533675e-05,
+     "duration_s": 0.21670831699998416,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 3,
+     "start_s": 0.0001603609999847322,
+     "duration_s": 0.22298212399999784,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 2,
+     "start_s": 0.0001985879999892859,
+     "duration_s": 0.21675293399999873,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 1,
+     "start_s": 0.21628111699999408,
+     "duration_s": 0.21712634400000752,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.21680757600000788,
+     "duration_s": 0.22041849999999386,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 2,
+     "start_s": 0.21696942899995975,
+     "duration_s": 0.21635498700004518,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 3,
+     "start_s": 0.22316221400001268,
+     "duration_s": 0.2185410749999619,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "hobb",
+   "pair": 2,
+   "started_at": 1798736554.970301,
+   "wall_s": 0.48143265799996016,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 59821.450666943296,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.7911999956795626e-05,
+     "duration_s": 0.26499051999996937,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 2,
+     "start_s": 9.462199994914045e-05,
+     "duration_s": 0.2653469150000092,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 1,
+     "start_s": 0.00014259399995353306,
+     "duration_s": 0.21585483699999486,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00018665999999711858,
+     "duration_s": 0.2663663129999918,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 1,
+     "start_s": 0.21601852299994562,
+     "duration_s": 0.214704031999986,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 0,
+     "start_s": 0.26506229799997527,
+     "duration_s": 0.21512337100000423,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 2,
+     "start_s": 0.26546041399996056,
+     "duration_s": 0.21593987500000367,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 3,
+     "start_s": 0.2665626269999848,
+     "duration_s": 0.21462165899998809,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "hobb",
+   "pair": 3,
+   "started_at": 1798736555.4540913,
+   "wall_s": 0.4823011910000332,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 59713.723576515105,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.7592000044005545e-05,
+     "duration_s": 0.2670354760000464,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 9.060600001475905e-05,
+     "duration_s": 0.2644469450000315,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00013958000005231952,
+     "duration_s": 0.2660647509999876,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.000295463000043128,
+     "duration_s": 0.2150122830000214,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 3,
+     "start_s": 0.21541568899999675,
+     "duration_s": 0.2145163800000205,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 1,
+     "start_s": 0.26455833200003553,
+     "duration_s": 0.2149873159999629,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 2,
+     "start_s": 0.2662133040000185,
+     "duration_s": 0.21521161299995129,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 0,
+     "start_s": 0.2671006440000383,
+     "duration_s": 0.21511071200001197,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 4,
+   "arm": "unmanaged",
+   "pair": 3,
+   "started_at": 1798736555.9386957,
+   "wall_s": 0.4402778420000004,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 65413.23966969015,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 4.740100001754399e-05,
+     "duration_s": 0.21708062499999414,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 9.138700005451028e-05,
+     "duration_s": 0.2164415269999722,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.0001458390000266263,
+     "duration_s": 0.21458852899996828,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.0002886930000158827,
+     "duration_s": 0.22388493800002607,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 2,
+     "start_s": 0.21475454800003035,
+     "duration_s": 0.21853858100001844,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 1,
+     "start_s": 0.21654207800003178,
+     "duration_s": 0.21857944199996382,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.21714513200004149,
+     "duration_s": 0.21770041500002435,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 3,
+     "start_s": 0.22418826200004105,
+     "duration_s": 0.21606281900000113,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "unmanaged",
+   "pair": 0,
+   "started_at": 1798736556.3814554,
+   "wall_s": 0.4214704419999862,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 68332.19398099795,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 7.338000000345346e-05,
+     "duration_s": 0.3745345379999776,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.0001337710000370862,
+     "duration_s": 0.36882042000002,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00018326500003240653,
+     "duration_s": 0.3711779850000312,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.0002210210000157531,
+     "duration_s": 0.3787934929999892,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 5,
+     "start_s": 0.00027779700002383834,
+     "duration_s": 0.37106175000002395,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 7,
+     "start_s": 0.0003256880000321871,
+     "duration_s": 0.4210758300000066,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 6,
+     "start_s": 0.0005927089999886448,
+     "duration_s": 0.3245037930000194,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 4,
+     "start_s": 0.0008560539999962202,
+     "duration_s": 0.3704531379999594,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "hobb",
+   "pair": 0,
+   "started_at": 1798736556.805704,
+   "wall_s": 0.6193787309999834,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 46498.20628083655,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 6.532800000513816e-05,
+     "duration_s": 0.6189057610000077,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00010550899997952001,
+     "duration_s": 0.6191779189999806,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00015943900001502698,
+     "duration_s": 0.266386252000018,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00020647999997436273,
+     "duration_s": 0.26833099800001037,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 5,
+     "start_s": 0.00026051099996493576,
+     "duration_s": 0.2661465630000066,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 6,
+     "start_s": 0.000282884999990074,
+     "duration_s": 0.6188191820000384,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 4,
+     "start_s": 0.0004291440000088187,
+     "duration_s": 0.6175383820000206,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 7,
+     "start_s": 0.000680901000009726,
+     "duration_s": 0.21762368000003107,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "hobb",
+   "pair": 1,
+   "started_at": 1798736557.4279418,
+   "wall_s": 0.6190734020000264,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 46521.13934624956,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 5,
+     "start_s": 6.494699999848308e-05,
+     "duration_s": 0.6189420260000134,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 2,
+     "start_s": 9.63540000498142e-05,
+     "duration_s": 0.2675381599999582,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 1,
+     "start_s": 0.00012221299999737312,
+     "duration_s": 0.6180567690000203,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00017295899999680842,
+     "duration_s": 0.26602647400000023,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 4,
+     "start_s": 0.0002153920000296239,
+     "duration_s": 0.6182517610000104,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 7,
+     "start_s": 0.0002665290000436471,
+     "duration_s": 0.266019153000002,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 0,
+     "start_s": 0.0005536099999972066,
+     "duration_s": 0.6173951869999996,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 6,
+     "start_s": 0.001593138000032468,
+     "duration_s": 0.2158490179999717,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "unmanaged",
+   "pair": 1,
+   "started_at": 1798736558.0498574,
+   "wall_s": 0.42295333499998833,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 68092.61830268058,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 7.916800001339652e-05,
+     "duration_s": 0.37067805499998485,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00013666500001363602,
+     "duration_s": 0.37053451999997833,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00017658399997344532,
+     "duration_s": 0.37262486399998807,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 4,
+     "start_s": 0.0002177559999836376,
+     "duration_s": 0.37319020200004616,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 7,
+     "start_s": 0.00026996399998324705,
+     "duration_s": 0.42259119200002715,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 6,
+     "start_s": 0.0003251669999713158,
+     "duration_s": 0.3730293510000138,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 5,
+     "start_s": 0.00048143099996877936,
+     "duration_s": 0.3705719760000079,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 3,
+     "start_s": 0.0027520460000118874,
+     "duration_s": 0.3271906720000288,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "unmanaged",
+   "pair": 2,
+   "started_at": 1798736558.4757774,
+   "wall_s": 0.42509053000003405,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 67750.27427686448,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 7.334000002856556e-05,
+     "duration_s": 0.3738268160000189,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00011655500003371344,
+     "duration_s": 0.42271789299996954,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00014507800000274074,
+     "duration_s": 0.374994748000006,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00019214799999645038,
+     "duration_s": 0.4170891529999494,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 6,
+     "start_s": 0.00034451700003046426,
+     "duration_s": 0.4246738250000135,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 4,
+     "start_s": 0.00047108699999398596,
+     "duration_s": 0.36555978100000175,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 5,
+     "start_s": 0.0008210209999788276,
+     "duration_s": 0.3730270070000188,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 7,
+     "start_s": 0.0008687530000202059,
+     "duration_s": 0.3662433560000409,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "hobb",
+   "pair": 2,
+   "started_at": 1798736558.9038959,
+   "wall_s": 0.6229410219999636,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 46232.30608178134,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 6.376499999305452e-05,
+     "duration_s": 0.6170465239999885,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 9.957899999335496e-05,
+     "duration_s": 0.2659995029999891,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00015205799996920177,
+     "duration_s": 0.26677236199998333,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.00020139200000812707,
+     "duration_s": 0.617090429999962,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 5,
+     "start_s": 0.0002519070000062129,
+     "duration_s": 0.2205856300000164,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 7,
+     "start_s": 0.00031223799999224866,
+     "duration_s": 0.2707011129999728,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 4,
+     "start_s": 0.0004233039999803623,
+     "duration_s": 0.5711203139999839,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 6,
+     "start_s": 0.0008049969999888162,
+     "duration_s": 0.6220961349999925,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "hobb",
+   "pair": 3,
+   "started_at": 1798736559.529942,
+   "wall_s": 0.6212980180000045,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 46354.56603050002,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 6.488700000772951e-05,
+     "duration_s": 0.6189127119999966,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00010523700001385805,
+     "duration_s": 0.6211448779999955,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 2,
+     "start_s": 0.00015231800000492512,
+     "duration_s": 0.21639771200000268,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 3,
+     "start_s": 0.0001999290000185283,
+     "duration_s": 0.21622791600003666,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 5,
+     "start_s": 0.00024776100002554813,
+     "duration_s": 0.6188937339999825,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 7,
+     "start_s": 0.0003049069999860876,
+     "duration_s": 0.22002948600004402,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 6,
+     "start_s": 0.0005251970000017536,
+     "duration_s": 0.26600867699994524,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 4,
+     "start_s": 0.001992647000008674,
+     "duration_s": 0.6166312309999853,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  },
+  {
+   "agents": 8,
+   "arm": "unmanaged",
+   "pair": 3,
+   "started_at": 1798736560.1542146,
+   "wall_s": 0.37678818599999886,
+   "jobs_total": 8,
+   "jobs_ok": 8,
+   "jobs_failed": 0,
+   "timed_out": 0,
+   "jobs_per_hour": 76435.51754035114,
+   "jobs": [
+    {
+     "index": 0,
+     "worker": 0,
+     "start_s": 7.533299998385701e-05,
+     "duration_s": 0.37164826999998013,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 1,
+     "worker": 1,
+     "start_s": 0.00010872299998254675,
+     "duration_s": 0.3766334139999685,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 2,
+     "worker": 3,
+     "start_s": 0.00016295399996124615,
+     "duration_s": 0.3716275689999975,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 3,
+     "worker": 5,
+     "start_s": 0.00019115599997121535,
+     "duration_s": 0.3203559640000435,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 4,
+     "worker": 6,
+     "start_s": 0.00020498699996096548,
+     "duration_s": 0.370436643000005,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 5,
+     "worker": 2,
+     "start_s": 0.00031694499995182923,
+     "duration_s": 0.3728275380000241,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 6,
+     "worker": 4,
+     "start_s": 0.0004289829999493122,
+     "duration_s": 0.37146879099998387,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    },
+    {
+     "index": 7,
+     "worker": 7,
+     "start_s": 0.0007428429999549735,
+     "duration_s": 0.37243219500004443,
+     "returncode": 0,
+     "ok": true,
+     "timed_out": false
+    }
+   ]
+  }
+ ],
+ "summary": [
+  {
+   "agents": 1,
+   "pairs": 4,
+   "unmanaged": {
+    "median_wall_s": 0.9245478984999806,
+    "median_jobs_per_hour": 31150.453186862636,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "hobb": {
+    "median_wall_s": 1.3136195879999946,
+    "median_jobs_per_hour": 21924.15800804877,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "pair_ratios": [
+    0.7006088382325197,
+    0.705276193269416,
+    0.7786721491441996,
+    0.7028783742335662
+   ],
+   "median_ratio": 0.7040772837514911,
+   "ratio_of_medians": 0.7038150577306863
+  },
+  {
+   "agents": 2,
+   "pairs": 4,
+   "unmanaged": {
+    "median_wall_s": 0.6687143635000155,
+    "median_jobs_per_hour": 43067.71747598058,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "hobb": {
+    "median_wall_s": 0.6832883049999907,
+    "median_jobs_per_hour": 42200.699358359314,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "pair_ratios": [
+    1.0164499783516434,
+    0.9476220477582524,
+    0.9422065235300728,
+    1.0139118973928147
+   ],
+   "median_ratio": 0.9807669725755336,
+   "ratio_of_medians": 0.9798684915655256
+  },
+  {
+   "agents": 4,
+   "pairs": 4,
+   "unmanaged": {
+    "median_wall_s": 0.44213554699999236,
+    "median_jobs_per_hour": 65138.43993370015,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "hobb": {
+    "median_wall_s": 0.4816983814999958,
+    "median_jobs_per_hour": 59788.469029755965,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "pair_ratios": [
+    0.918848533336166,
+    0.9215110583971519,
+    0.917613731970852,
+    0.9128690747934937
+   ],
+   "median_ratio": 0.9182311326535091,
+   "ratio_of_medians": 0.9178676844365701
+  },
+  {
+   "agents": 8,
+   "pairs": 4,
+   "unmanaged": {
+    "median_wall_s": 0.42221188849998725,
+    "median_jobs_per_hour": 68212.40614183927,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "hobb": {
+    "median_wall_s": 0.620338374499994,
+    "median_jobs_per_hour": 46426.38615566828,
+    "jobs_ok": 32,
+    "jobs_failed": 0,
+    "timed_out": 0
+   },
+   "pair_ratios": [
+    0.6804729011593997,
+    0.6832038553644247,
+    0.6823928991468136,
+    0.6064532238697663
+   ],
+   "median_ratio": 0.6814329001531066,
+   "ratio_of_medians": 0.6806149904627371
+  }
+ ]
+}

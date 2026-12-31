@@ -175,6 +175,7 @@ present, and the byte fields and `reserve_mib` are integers.
 When the peak may exceed the reserved amount, use
 `hobb run --mem <reserve> --max <larger>`: it keeps the reserve and kills only
 above `--max`. Memory used above `--mem` is not promised to other jobs.
+
 ## Doctor
 
 ```bash
@@ -219,6 +220,101 @@ Without `--require-limits`, hobb warns and runs the command without limits.
 | `next_step` | Suggested next check. |
 
 See [platform support](../README.md#platforms) for the commands available on each system.
+
+## Fleet capacity
+
+`hobb fleet` is an advisory helper for choosing among a few trusted machines.
+It only looks and suggests a host. It does not start jobs, copy hobb or install
+anything. Every host must already have hobb installed, and nothing is reserved
+until you start a job there with `hobb run`.
+
+```bash
+hobb fleet snapshot --host NAME [--gpu] [--disk]
+hobb fleet choose --mem 1G --cpus 1 [--gpu-mem 1G] [--json]
+```
+
+### Snapshot
+
+`hobb fleet snapshot --host NAME` reports the local machine as one minimal JSON
+line. `--host` sets the label used in the output; it is not a lookup. A
+snapshot has these fields:
+
+| JSON field | Meaning |
+| --- | --- |
+| `host` | label passed with `--host` |
+| `at` | time the snapshot was taken |
+| `memory_free_bytes` | free memory in bytes |
+| `memory_total_bytes` | total memory in bytes |
+| `cpus_free` | available logical CPUs |
+| `cpus` | total logical CPUs |
+| `waiting` | jobs waiting for room on this host |
+| `gpu_free_bytes` | largest free memory on one GPU, or `null` |
+| `disk_read_bytes_per_sec` | recent disk read rate, or `null` |
+| `disk_write_bytes_per_sec` | recent disk write rate, or `null` |
+
+Missing optional readings are `null`, not zero. `--gpu` asks an optional
+`nvidia-smi` probe for free memory per GPU and reports the largest single
+device, never the sum across devices. Without `--gpu`, without `nvidia-smi`, or
+when the probe fails or times out, `gpu_free_bytes` is `null`. `--disk` samples
+Linux `/proc/diskstats` briefly and reports read and write bytes per second;
+elsewhere or on failure both rates are `null`. Disk rates are information only:
+`choose` ignores them, and hobb does not reserve or limit disk I/O.
+
+### Choose
+
+`hobb fleet choose` reads one snapshot JSON line per host from stdin and prints
+the selected host name. With `--json`, it prints the result as JSON instead.
+It exits 75 and prints no host when none fit.
+
+A snapshot is ignored when it is older than 30 seconds. Timestamps up to 2
+seconds ahead of the local clock are tolerated; further ahead is rejected.
+Hosts with `waiting` above zero are skipped, so queued hosts are not offered.
+A host fits when it has at least the requested free memory and free CPUs, and,
+when `--gpu-mem` is set, at least that much free memory on a single GPU. A
+missing (`null`) GPU reading does not satisfy a GPU request.
+
+Among fitting hosts, `choose` picks the greatest free memory, then the greatest
+free CPU count, then the name alphabetically. It reserves nothing. The result
+is a hint only: another job may take the room before your job starts.
+
+### Safe use
+
+Only collect snapshots from a fixed list of trusted local names and SSH
+aliases. Put those fixed names in the command; do not use `eval`, and do not
+build shell commands from names read from snapshots. For example:
+
+```bash
+{
+  hobb fleet snapshot --host local --gpu
+  ssh buildbox hobb fleet snapshot --host buildbox --gpu
+} | hobb fleet choose --mem 1G --cpus 1 --gpu-mem 1G
+```
+
+The SSH command runs the hobb already installed on that host. Nothing is
+copied or installed. `choose` never launches a job. After it prints a host,
+start the job there yourself and check capacity and limits again at the
+destination:
+
+```bash
+hobb run --mem 1G --cpus 1 --require-limits -- <command>
+```
+
+For a remote host, run that through the same fixed SSH alias. `--require-limits`
+exits 69 without starting the job if hobb cannot apply and verify limits; exit
+75 still means no room within `--wait`.
+
+### Limits and trust
+
+Read up to 128 reports from trusted sources. Each alias must be unique.
+Hobb rejects missing or null capacity fields, repeated keys and unknown keys.
+Only the GPU and disk readings are optional.
+The label comes from the sender. Never execute it as a shell command.
+A pipeline can still return a candidate if one source failed to report.
+
+Only the destination can reserve CPU and memory. GPU readings describe
+availability at sample time. Neither command reserves GPU memory or
+selects a device for the job. Linux disk rates cover recognized whole
+devices visible in the host counters. They do not measure a specific job.
 
 ## Watching it live
 

@@ -75,6 +75,27 @@ hold numbers only, and a key keeps its latest 64. See
 [command memory estimates](docs/details.md#command-memory-estimates) for the
 supported commands, stored units and removal.
 
+## Which machine has room for a build?
+
+If your workstation and build server both run Hobb on Linux, compare their
+free memory and CPUs before choosing where to run a job. Replace `buildbox`
+with a trusted SSH alias.
+
+```bash
+{
+  hobb fleet snapshot --host local
+  ssh buildbox hobb fleet snapshot --host buildbox
+} | hobb fleet choose --mem 1G --cpus 1
+```
+
+The result is a host name. Exit 75 means no fresh report showed enough
+capacity. A snapshot expires after 30 seconds and reserves nothing. On the
+selected machine, run `hobb run --require-limits --mem 1G --cpus 1 -- go test ./...`
+to check again and reserve the resources before starting.
+
+See [fleet capacity](docs/details.md#fleet-capacity) for GPU memory,
+disk activity and JSON output.
+
 ## What it does by itself
 
 With the Claude Code plugin and the watcher installed (Linux):

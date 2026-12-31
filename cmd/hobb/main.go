@@ -48,6 +48,11 @@ const usage = `usage:
   hobb estimate [--json] [--cache unknown|cold|warm] -- <command>
                                   predict the command's memory from recorded runs; only reads, never runs
                                   the command or writes, and explains when history is not enough;
+  hobb fleet snapshot --host <name> [--gpu] [--disk]
+                                  one JSON snapshot of this host's free capacity
+  hobb fleet choose --mem <size> --cpus <n> [--gpu-mem <size>] [--json]
+                                  pick a host from newline JSON snapshots on stdin;
+                                  exit 75 means no host fits
   hobb run [--mem <size>] [--max <size>] [--cpus <n>] [--for <duration>] [--wait <duration>] [--require-limits] [--learn] -- <command>
                                   wait for a turn, then run the command with that much kept for it;
                                   exit 75 means no room within --wait (90s) and it was not started;
@@ -133,6 +138,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return budgetCmd(args[1:], stdout, stderr)
 	case "estimate":
 		return estimateCmd(args[1:], stdout, stderr)
+	case "fleet":
+		return fleetCmd(args[1:], os.Stdin, stdout, stderr)
 	case "admit":
 		return admitCmd(args[1:], stdout, stderr)
 	case "limit":

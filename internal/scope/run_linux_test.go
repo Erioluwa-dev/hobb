@@ -871,3 +871,37 @@ func TestRetryWaitsBackOffAndStopAtTheDeadline(t *testing.T) {
 		t.Errorf("still waiting: %+v, %v", got, err)
 	}
 }
+
+// One launch reads the boot id once, not again for the ledger lookups it does.
+func TestStartReadsBootOnce(t *testing.T) {
+	_, e := newRunBox(t)
+	if _, err := e.Start(job1, want("session-a", gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	boot := e.Boot
+	reads := 0
+	e.Boot = func() string {
+		reads++
+		return boot()
+	}
+	if _, err := e.Start(job2, want("session-b", gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 {
+		t.Errorf("Boot called %d times, want 1", reads)
+	}
+}
+
+// A start that is refused after checking room asks the manager root only once.
+func TestARefusalDoesNotAskTheManagerRootAgain(t *testing.T) {
+	b, e := newRunBox(t)
+	if _, err := e.Start(job1, want("session-a", 4*gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	before := b.roots
+	_, err := e.Start(job2, want("session-b", gib, 1), nil)
+	refused(t, err, "no room")
+	if got := b.roots - before; got != 1 {
+		t.Errorf("Root called %d times, want 1", got)
+	}
+}

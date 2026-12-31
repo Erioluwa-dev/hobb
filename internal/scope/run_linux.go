@@ -69,6 +69,8 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 	if !Valid(r.Session) {
 		return Job{}, errors.New("a session id is 8 to 64 letters, digits and dashes")
 	}
+	// All ledger reads during this launch belong to the same boot.
+	e.Boot = sync.OnceValue(e.Boot)
 	group, err := e.Cgroup(pid)
 	if err != nil {
 		return Job{}, err
@@ -246,13 +248,13 @@ func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(
 			return err
 		case late:
 			e.forget(*g)
-			b, _ := e.Budget(0)
+			b, _, _ := e.budgetAt(pl, 0, false)
 			return &Refusal{fmt.Sprintf("no room for %s and %d cpus within %s; %s and %d cpus are free",
 				Size(g.Memory), g.CPUs, patience, Size(b.Memory), b.Cores)}
 		}
-		if !told && err == nil {
+		if !told && err == nil && waiting != nil {
 			told = true
-			if b, err := e.Budget(0); err == nil && waiting != nil {
+			if b, _, err := e.budgetAt(pl, 0, false); err == nil {
 				waiting(b)
 			}
 		}
@@ -372,6 +374,12 @@ func (e Entrance) budget(look time.Duration, readCPU bool) (Budget, time.Duratio
 	if err != nil {
 		return Budget{}, 0, err
 	}
+	return e.budgetAt(pl, look, readCPU)
+}
+
+// A queued launch already knows its slice. Read current usage and the
+// ledger again without asking systemd to resolve the same manager root.
+func (e Entrance) budgetAt(pl place, look time.Duration, readCPU bool) (Budget, time.Duration, error) {
 	l, err := e.peek()
 	if err != nil {
 		return Budget{}, 0, err

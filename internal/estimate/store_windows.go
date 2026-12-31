@@ -5,9 +5,48 @@ package estimate
 import (
 	"errors"
 	"os"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
+
+const (
+	renameHistoryAttempts = 5
+	renameHistoryBackoff  = 5 * time.Millisecond
+	renameHistoryMaxWait  = 40 * time.Millisecond
+)
+
+func replaceHistoryFile(from, to string) error {
+	return retryHistoryRename(os.Rename, from, to, time.Sleep)
+}
+
+func retryHistoryRename(rename func(string, string) error, from, to string, sleep func(time.Duration)) error {
+	delay := renameHistoryBackoff
+	var err error
+	for attempt := 1; attempt <= renameHistoryAttempts; attempt++ {
+		err = rename(from, to)
+		if err == nil || !retryableHistoryRename(err) || attempt == renameHistoryAttempts {
+			return err
+		}
+		sleep(delay)
+		if delay < renameHistoryMaxWait {
+			delay *= 2
+			if delay > renameHistoryMaxWait {
+				delay = renameHistoryMaxWait
+			}
+		}
+	}
+	return err
+}
+
+func retryableHistoryRename(err error) bool {
+	var link *os.LinkError
+	if !errors.As(err, &link) || link.Op != "rename" {
+		return false
+	}
+	return errors.Is(link.Err, windows.ERROR_ACCESS_DENIED) ||
+		errors.Is(link.Err, windows.ERROR_SHARING_VIOLATION)
+}
 
 func readHistoryFile(path string) ([]byte, error) {
 	p, err := windows.UTF16PtrFromString(path)

@@ -166,7 +166,7 @@ func Record(key string, s Sample) error {
 			return err
 		}
 	}
-	if err := home.Write(path, buf.Bytes()); err != nil {
+	if err := saveHistory(path, buf.Bytes()); err != nil {
 		return fmt.Errorf("estimate: save history: %w", redactError(err))
 	}
 	return nil

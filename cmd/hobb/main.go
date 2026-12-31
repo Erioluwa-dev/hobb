@@ -40,6 +40,8 @@ const usage = `usage:
   hobb history [--days <n>] [--json]
                                   where CPU, memory and disk went, from what watch --history kept
   hobb health [--json]       disk, memory, pressure and failed services right now
+  hobb doctor [--json]       read-only platform and install checks: OS/arch, WSL, git, systemd
+                                  and cgroup v2 cpu/memory controllers; never launches jobs
   hobb advise [--json]       is the machine short of anything, whose job is behind it, what to do,
                                   and is there room to start more work
   hobb budget [--json]       how much CPU and memory you may use now, who holds what, and who waits
@@ -139,6 +141,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return enterCmd(args[1:], stderr)
 	case "health":
 		return healthCmd(args[1:], stdout, stderr)
+	case "doctor":
+		return doctorCmd(args[1:], stdout, stderr)
 	case "worktrees":
 		return worktreesCmd(args[1:], stdout, stderr)
 	case "archive":

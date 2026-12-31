@@ -175,6 +175,50 @@ present, and the byte fields and `reserve_mib` are integers.
 When the peak may exceed the reserved amount, use
 `hobb run --mem <reserve> --max <larger>`: it keeps the reserve and kills only
 above `--max`. Memory used above `--mem` is not promised to other jobs.
+## Doctor
+
+```bash
+hobb doctor            # text report
+hobb doctor --json     # one JSON object
+```
+
+`hobb doctor` is read-only and never launches a job. Every probe is bounded:
+`git --version` and `systemctl show --property=Version --no-pager` stop after
+3 seconds, with a 500 ms wait delay; the rest are file and environment reads.
+It checks OS and architecture, WSL, Git, the systemd manager and cgroup v2
+controllers. It exits 0 even when prerequisites are missing; bad arguments
+exit 2. Root checks the system manager, other users check the user manager.
+Outside Linux it marks systemd and cgroup v2 as inapplicable.
+
+A machine can have the required tools and still fail to apply job limits.
+`prerequisites_met` only reports that the checks passed. `enforcement_proven`
+is always false because doctor starts no job. To verify the memory limit and CPU weight before launching a command, run:
+
+```bash
+hobb run --require-limits --mem 1G --cpus 1 -- <command>
+```
+
+If limits cannot be set or verified, it prints `NOT started` and exits 69.
+Without `--require-limits`, hobb warns and runs the command without limits.
+
+### JSON report
+
+`hobb doctor --json` prints one object with these fields:
+
+| Field | Meaning |
+|---|---|
+| `os`, `arch` | Runtime platform. |
+| `wsl` | True when WSL is detected from `WSL_DISTRO_NAME`, `WSL_INTEROP`, `/proc/version` or `/proc/sys/kernel/osrelease`. |
+| `git` | `available`, `path`, `version`, `error`. |
+| `systemd` | `applicable`, `manager`, `reachable`, `version`, `error`. |
+| `cgroup_v2` | `applicable`, `mounted`, `controllers`, `cpu`, `memory`, `error`. |
+| `prerequisites` | Booleans for `linux`, `git`, `systemd`, `cgroup_v2`, `cpu_controller` and `memory_controller`. |
+| `prerequisites_met` | True only when every prerequisite is true. |
+| `enforcement_proven` | Always false. |
+| `missing` | List of missing prerequisites. |
+| `next_step` | Suggested next check. |
+
+See [platform support](../README.md#platforms) for the commands available on each system.
 
 ## Watching it live
 

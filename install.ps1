@@ -28,10 +28,43 @@ if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
 }
 
 New-Item -ItemType Directory -Force $dest | Out-Null
+
+$staging = Join-Path $dest ('.hobb.new.' + [Guid]::NewGuid().ToString('N') + '.exe')
 Push-Location $PSScriptRoot
 try {
-    go build -o $exe ./cmd/hobb
-    if ($LASTEXITCODE -ne 0) { throw "go build failed with exit code $LASTEXITCODE" }
+    try {
+        go build -o $staging ./cmd/hobb
+        if ($LASTEXITCODE -ne 0) { throw "go build failed with exit code $LASTEXITCODE" }
+
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        $LASTEXITCODE = 0
+        $smokeOk = $false
+        try {
+            & $staging help *> $null
+            $smokeOk = $?
+            $smokeExit = $LASTEXITCODE
+        }
+        catch {
+            throw "the rebuilt hobb failed 'hobb help': $($_.Exception.Message)"
+        }
+        finally {
+            $ErrorActionPreference = $previous
+        }
+        if (-not $smokeOk -or $smokeExit -ne 0) { throw "the rebuilt hobb failed 'hobb help' with exit code $smokeExit" }
+
+        if (Test-Path -LiteralPath $exe) {
+            [System.IO.File]::Replace($staging, $exe, $null)
+        }
+        else {
+            [System.IO.File]::Move($staging, $exe)
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $staging) {
+            Remove-Item -LiteralPath $staging -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 finally {
     Pop-Location

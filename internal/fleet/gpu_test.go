@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestGPUAvailable(t *testing.T) {
@@ -46,3 +47,10 @@ func TestNvidiaSMICommandFixedArgs(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestNvidiaSMICommandHasShortWaitDelay(t *testing.T) {
+	cmd := nvidiaSMICommand(context.Background())
+	if cmd.WaitDelay <= 0 || cmd.WaitDelay > time.Second {
+		t.Fatalf("WaitDelay = %v, want short positive delay", cmd.WaitDelay)
+	}
+}

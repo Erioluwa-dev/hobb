@@ -8,14 +8,19 @@ import (
 	"time"
 )
 
-const nvidiaSMITimeout = 2 * time.Second
+const (
+	nvidiaSMITimeout   = 2 * time.Second
+	nvidiaSMIWaitDelay = 100 * time.Millisecond
+)
 
 var nvidiaSMIOutput = func(ctx context.Context) ([]byte, error) {
 	return nvidiaSMICommand(ctx).Output()
 }
 
 func nvidiaSMICommand(ctx context.Context) *exec.Cmd {
-	return exec.CommandContext(ctx, "nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits")
+	cmd := exec.CommandContext(ctx, "nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits")
+	cmd.WaitDelay = nvidiaSMIWaitDelay
+	return cmd
 }
 
 func GPUAvailable() *uint64 {

@@ -3,6 +3,7 @@
 package fleet
 
 import (
+	"math/bits"
 	"os"
 	"strconv"
 	"strings"
@@ -113,28 +114,62 @@ func allLower(s string) bool {
 }
 
 func diskRates(a, b map[string]diskCounters, elapsed time.Duration) (*uint64, *uint64) {
-	if elapsed <= 0 {
+	if elapsed <= 0 || len(a) == 0 || len(a) != len(b) {
 		return nil, nil
 	}
 	ns := uint64(elapsed.Nanoseconds())
 	var readBytes, writeBytes uint64
-	matched := 0
 	for name, prev := range a {
 		next, ok := b[name]
 		if !ok {
-			continue
+			return nil, nil
 		}
 		if next.read < prev.read || next.write < prev.write {
 			return nil, nil
 		}
-		matched++
-		readBytes += (next.read - prev.read) * 512
-		writeBytes += (next.write - prev.write) * 512
+		readDelta, ok := sectorsToBytes(next.read - prev.read)
+		if !ok {
+			return nil, nil
+		}
+		writeDelta, ok := sectorsToBytes(next.write - prev.write)
+		if !ok {
+			return nil, nil
+		}
+		readBytes, ok = addUint64(readBytes, readDelta)
+		if !ok {
+			return nil, nil
+		}
+		writeBytes, ok = addUint64(writeBytes, writeDelta)
+		if !ok {
+			return nil, nil
+		}
 	}
-	if matched == 0 {
+	read, ok := bytesPerSecond(readBytes, ns)
+	if !ok {
 		return nil, nil
 	}
-	read := readBytes * 1_000_000_000 / ns
-	write := writeBytes * 1_000_000_000 / ns
+	write, ok := bytesPerSecond(writeBytes, ns)
+	if !ok {
+		return nil, nil
+	}
 	return &read, &write
+}
+
+func sectorsToBytes(sectors uint64) (uint64, bool) {
+	hi, lo := bits.Mul64(sectors, 512)
+	return lo, hi == 0
+}
+
+func addUint64(a, b uint64) (uint64, bool) {
+	sum := a + b
+	return sum, sum >= a
+}
+
+func bytesPerSecond(bytes uint64, ns uint64) (uint64, bool) {
+	hi, lo := bits.Mul64(bytes, 1_000_000_000)
+	if hi >= ns {
+		return 0, false
+	}
+	rate, _ := bits.Div64(hi, lo, ns)
+	return rate, true
 }

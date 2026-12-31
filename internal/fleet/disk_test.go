@@ -102,3 +102,84 @@ func TestDiskRatesInvalid(t *testing.T) {
 		t.Fatalf("no devices got %v %v", r, w)
 	}
 }
+
+func TestDiskRatesLargeDelta(t *testing.T) {
+	const readBytes uint64 = 20 << 30
+	const writeBytes uint64 = 25 << 30
+	a := map[string]diskCounters{"sda": {read: 100, write: 200}}
+	b := map[string]diskCounters{"sda": {
+		read:  100 + readBytes/512,
+		write: 200 + writeBytes/512,
+	}}
+	r, w := diskRates(a, b, time.Second)
+	if r == nil || w == nil {
+		t.Fatal("got nil")
+	}
+	if *r != readBytes || *w != writeBytes {
+		t.Fatalf("got %d %d want %d %d", *r, *w, readBytes, writeBytes)
+	}
+}
+
+func TestDiskRatesOverflow(t *testing.T) {
+	cases := []struct {
+		name    string
+		a, b    map[string]diskCounters
+		elapsed time.Duration
+	}{
+		{
+			name:    "sector multiplication",
+			a:       map[string]diskCounters{"sda": {read: 0, write: 0}},
+			b:       map[string]diskCounters{"sda": {read: ^uint64(0), write: 0}},
+			elapsed: time.Second,
+		},
+		{
+			name:    "rate multiplication",
+			a:       map[string]diskCounters{"sda": {read: 0, write: 0}},
+			b:       map[string]diskCounters{"sda": {read: (20 << 30) / 512, write: 0}},
+			elapsed: time.Nanosecond,
+		},
+		{
+			name:    "device total",
+			a:       map[string]diskCounters{"sda": {read: 0, write: 0}, "sdb": {read: 0, write: 0}},
+			b:       map[string]diskCounters{"sda": {read: 1 << 54, write: 0}, "sdb": {read: 1 << 54, write: 0}},
+			elapsed: time.Duration(1 << 62),
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if r, w := diskRates(c.a, c.b, c.elapsed); r != nil || w != nil {
+				t.Fatalf("got %v %v want nil nil", r, w)
+			}
+		})
+	}
+}
+
+func TestDiskRatesRequiresSameDeviceSet(t *testing.T) {
+	cases := []struct {
+		name string
+		a, b map[string]diskCounters
+	}{
+		{
+			name: "renamed device",
+			a:    map[string]diskCounters{"sda": {read: 0, write: 0}, "sdb": {read: 0, write: 0}},
+			b:    map[string]diskCounters{"sda": {read: 1000, write: 1000}, "sdc": {read: 1000, write: 1000}},
+		},
+		{
+			name: "added device",
+			a:    map[string]diskCounters{"sda": {read: 0, write: 0}},
+			b:    map[string]diskCounters{"sda": {read: 1000, write: 1000}, "sdb": {read: 1000, write: 1000}},
+		},
+		{
+			name: "removed device",
+			a:    map[string]diskCounters{"sda": {read: 0, write: 0}, "sdb": {read: 0, write: 0}},
+			b:    map[string]diskCounters{"sda": {read: 1000, write: 1000}},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if r, w := diskRates(c.a, c.b, time.Second); r != nil || w != nil {
+				t.Fatalf("got %v %v want nil nil", r, w)
+			}
+		})
+	}
+}

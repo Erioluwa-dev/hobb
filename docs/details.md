@@ -154,33 +154,16 @@ For a remote host, run that through the same fixed SSH alias. `--require-limits`
 exits 69 without starting the job if hobb cannot apply and verify limits; exit
 75 still means no room within `--wait`.
 
-### Shared interface
+### Limits and trust
 
-The snapshot shape and selection live in package `internal/fleet`:
+Read up to 128 reports from trusted sources. Each alias must be unique.
+The label comes from the sender. Never execute it as a shell command.
+A pipeline can still return a candidate if one source failed to report.
 
-```go
-type Snapshot struct {
-	Host string
-	At time.Time
-	Memory, Total uint64
-	Cores, CPUs int
-	Waiting int
-	GPUFree *uint64
-	DiskRead, DiskWrite *uint64
-}
-
-func Choose(in []Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (string, error)
-func GPUAvailable() *uint64
-func DiskRate() (*uint64, *uint64)
-```
-
-JSON names are `host`, `at`, `memory_free_bytes`, `memory_total_bytes`,
-`cpus_free`, `cpus`, `waiting`, `gpu_free_bytes`,
-`disk_read_bytes_per_sec` and `disk_write_bytes_per_sec`. `Choose` returns the
-chosen host, or an empty string and a nil error when none fit. `GPUAvailable`
-returns the largest single-device free bytes, and `DiskRate` returns recent
-read and write bytes per second; each returns nil when the reading is
-unavailable. Callers supply the snapshots, current time, requests and probes.
+Only the destination can reserve CPU and memory. GPU readings describe
+availability at sample time. Neither command reserves GPU memory or
+selects a device for the job. Linux disk rates cover recognized whole
+devices visible in the host counters. They do not measure a specific job.
 
 ## Watching it live
 

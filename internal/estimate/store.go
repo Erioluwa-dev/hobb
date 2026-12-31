@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +38,7 @@ func Key(dir string, args []string, cache string) (string, error) {
 	switch cache {
 	case "unknown", "cold", "warm":
 	default:
-		return "", fmt.Errorf("estimate: unknown cache state %q", cache)
+		return "", errors.New("estimate: unknown cache state")
 	}
 	kind, err := commandType(args)
 	if err != nil {
@@ -45,7 +46,7 @@ func Key(dir string, args []string, cache string) (string, error) {
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return "", fmt.Errorf("estimate: resolve working directory: %w", err)
+		return "", fmt.Errorf("estimate: resolve working directory: %w", redactError(err))
 	}
 	cleaned := filepath.Clean(abs)
 
@@ -71,7 +72,7 @@ func commandType(args []string) (string, error) {
 		case "test", "build":
 			return args[0] + " " + args[1], nil
 		}
-		return "", fmt.Errorf("estimate: unsupported %s subcommand %q", args[0], args[1])
+		return "", fmt.Errorf("estimate: unsupported %s subcommand", args[0])
 	case "npm":
 		if len(args) < 2 {
 			return "", errors.New("estimate: unsupported npm command")
@@ -84,7 +85,7 @@ func commandType(args []string) (string, error) {
 				return "npm run " + args[2], nil
 			}
 		}
-		return "", fmt.Errorf("estimate: unsupported npm command %q", strings.Join(args[1:min(len(args), 3)], " "))
+		return "", errors.New("estimate: unsupported npm command")
 	case "yarn":
 		if len(args) < 2 {
 			return "", errors.New("estimate: unsupported yarn command")
@@ -97,7 +98,7 @@ func commandType(args []string) (string, error) {
 				return "yarn run build", nil
 			}
 		}
-		return "", fmt.Errorf("estimate: unsupported yarn command %q", strings.Join(args[1:min(len(args), 3)], " "))
+		return "", errors.New("estimate: unsupported yarn command")
 	case "pnpm":
 		if len(args) < 2 {
 			return "", errors.New("estimate: unsupported pnpm command")
@@ -110,7 +111,7 @@ func commandType(args []string) (string, error) {
 				return "pnpm run build", nil
 			}
 		}
-		return "", fmt.Errorf("estimate: unsupported pnpm command %q", strings.Join(args[1:min(len(args), 3)], " "))
+		return "", errors.New("estimate: unsupported pnpm command")
 	case "bun":
 		if len(args) < 2 {
 			return "", errors.New("estimate: unsupported bun command")
@@ -123,9 +124,9 @@ func commandType(args []string) (string, error) {
 				return "bun run build", nil
 			}
 		}
-		return "", fmt.Errorf("estimate: unsupported bun command %q", strings.Join(args[1:min(len(args), 3)], " "))
+		return "", errors.New("estimate: unsupported bun command")
 	}
-	return "", fmt.Errorf("estimate: unsupported command %q", args[0])
+	return "", errors.New("estimate: unsupported command")
 }
 
 const (
@@ -143,7 +144,7 @@ func Record(key string, s Sample) error {
 	}
 	lock, err := home.TryLock(path, lockWait)
 	if err != nil {
-		return fmt.Errorf("estimate: lock history: %w", err)
+		return fmt.Errorf("estimate: lock history: %w", redactError(err))
 	}
 	defer lock.Close()
 
@@ -166,7 +167,7 @@ func Record(key string, s Sample) error {
 		}
 	}
 	if err := home.Write(path, buf.Bytes()); err != nil {
-		return fmt.Errorf("estimate: save history: %w", err)
+		return fmt.Errorf("estimate: save history: %w", redactError(err))
 	}
 	return nil
 }
@@ -187,9 +188,21 @@ func dataPath(key string) (string, error) {
 	}
 	dir, err := home.File("estimate")
 	if err != nil {
-		return "", fmt.Errorf("estimate: locate state folder: %w", err)
+		return "", fmt.Errorf("estimate: locate state folder: %w", redactError(err))
 	}
 	return filepath.Join(dir, key+".jsonl"), nil
+}
+
+func redactError(err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return fmt.Errorf("%s: %w", pe.Op, pe.Err)
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return fmt.Errorf("%s: %w", le.Op, le.Err)
+	}
+	return err
 }
 
 func validKey(key string) bool {
@@ -211,18 +224,38 @@ func readSamples(path string) ([]Sample, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("estimate: read history: %w", redactError(err))
 	}
 	var out []Sample
+	lineNo := 0
 	for line := range bytes.Lines(b) {
+		lineNo++
 		line = bytes.TrimSpace(line)
 		if len(line) == 0 {
 			continue
 		}
-		var s Sample
-		if json.Unmarshal(line, &s) == nil {
-			out = append(out, s)
+		s, err := parseSample(line)
+		if err != nil {
+			return nil, fmt.Errorf("estimate: history line %d is malformed", lineNo)
 		}
+		out = append(out, s)
 	}
 	return out, nil
+}
+
+func parseSample(line []byte) (Sample, error) {
+	if len(line) == 0 || line[0] != '{' {
+		return Sample{}, errors.New("history line is not a sample object")
+	}
+	var s Sample
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&s); err != nil {
+		return Sample{}, err
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return Sample{}, errors.New("history line has trailing data")
+	}
+	return s, nil
 }

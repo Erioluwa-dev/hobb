@@ -1,6 +1,7 @@
 package estimate
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -371,4 +372,109 @@ const (
 
 func errTooMany(n int) error {
 	return fmt.Errorf("Load returned %d samples, want at most 64", n)
+}
+
+func TestKeyErrorsRedactRawInputs(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cwd-secret-abc123")
+	const (
+		argSecret   = "arg-secret-xyz789"
+		pathSecret  = "/opt/secret-tool/bin/go"
+		cacheSecret = "cache-secret-qwerty"
+	)
+	secrets := []string{argSecret, pathSecret, cacheSecret, dir}
+	cases := []struct {
+		name  string
+		args  []string
+		cache string
+	}{
+		{"unknown command", []string{"bash", "-c", argSecret}, "cold"},
+		{"unknown command path", []string{pathSecret, "test"}, "cold"},
+		{"unknown subcommand", []string{"go", argSecret}, "cold"},
+		{"unknown npm run script", []string{"npm", "run", argSecret}, "cold"},
+		{"unknown cache", []string{"go", "test"}, cacheSecret},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Key(dir, c.args, c.cache)
+			if err == nil {
+				t.Fatal("Key succeeded, want rejection")
+			}
+			for _, secret := range secrets {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("error %q leaks raw input %q", err.Error(), secret)
+				}
+			}
+		})
+	}
+}
+
+func TestKeyErrorDoesNotLeakInvalidKey(t *testing.T) {
+	t.Setenv("HOBB_HOME", t.TempDir())
+	secret := "../secret-key-value"
+	if err := Record(secret, Sample{Peak: 1}); err == nil {
+		t.Fatal("Record succeeded, want rejection")
+	} else if strings.Contains(err.Error(), secret) {
+		t.Fatalf("Record error %q leaks raw key %q", err.Error(), secret)
+	}
+	if _, err := Load(secret); err == nil {
+		t.Fatal("Load succeeded, want rejection")
+	} else if strings.Contains(err.Error(), secret) {
+		t.Fatalf("Load error %q leaks raw key %q", err.Error(), secret)
+	}
+}
+
+func TestLoadAndRecordFailOnMalformedOrTruncatedHistory(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home-secret-path")
+	t.Setenv("HOBB_HOME", home)
+	key := mustKey(t, t.TempDir(), []string{"go", "test", "./..."}, "cold")
+	path := filepath.Join(home, "estimate", key+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line, err := json.Marshal(Sample{Peak: 123, Success: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lineSecret = "raw-secret-in-corrupt-line"
+	cases := map[string]string{
+		"garbage line":            string(line) + "\nnot-json-" + lineSecret + "\n",
+		"truncated later line":    string(line) + "\n{\"peak\":12",
+		"truncated only line":     string(line[:len(line)-4]),
+		"trailing garbage":        string(line) + " " + lineSecret + "\n",
+		"unknown field":           string(line) + "\n{\"peak\":1,\"raw\":\"" + lineSecret + "\"}\n",
+		"null sample":             "null\n",
+		"truncated trailing json": string(line) + "\n" + string(line[:6]),
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(key); err == nil {
+				t.Fatal("Load succeeded on corrupt history, want an error")
+			} else {
+				for _, leak := range []string{home, lineSecret} {
+					if strings.Contains(err.Error(), leak) {
+						t.Fatalf("Load error %q leaks %q", err.Error(), leak)
+					}
+				}
+			}
+			if err := Record(key, Sample{Peak: 999}); err == nil {
+				t.Fatal("Record succeeded on corrupt history, want an error")
+			} else {
+				for _, leak := range []string{home, lineSecret} {
+					if strings.Contains(err.Error(), leak) {
+						t.Fatalf("Record error %q leaks %q", err.Error(), leak)
+					}
+				}
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != body {
+				t.Fatalf("corrupt history was rewritten:\nbefore %q\nafter  %q", body, string(got))
+			}
+		})
+	}
 }

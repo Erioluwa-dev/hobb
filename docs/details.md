@@ -157,6 +157,8 @@ exits 69 without starting the job if hobb cannot apply and verify limits; exit
 ### Limits and trust
 
 Read up to 128 reports from trusted sources. Each alias must be unique.
+Hobb rejects missing or null capacity fields, repeated keys and unknown keys.
+Only the GPU and disk readings are optional.
 The label comes from the sender. Never execute it as a shell command.
 A pipeline can still return a candidate if one source failed to report.
 

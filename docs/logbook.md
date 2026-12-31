@@ -142,3 +142,21 @@ These are goals. The current request benchmarks cannot establish any of them.
 ### Next entry
 
 Record the date, commit, OS, agent, workload, expected result, observed result and decision. Include the failing case and a link to the raw data. Start with the limit setup failure test.
+
+### 2026-12-31. Phase 4 host selection
+
+On Linux at `986fb73`, I compared a live local report with a simulated
+second machine. The local machine had one free CPU and about 2.9 GiB free.
+The simulated machine had four free CPUs and 8 GiB free. For a job that
+needed one CPU and 1 GiB, Hobb picked the second machine as expected.
+
+A missing queue count used to look like an empty queue. Hobb now rejects
+incomplete reports. In the command test, duplicate names, a missing queue
+count and a future timestamp returned 2. A stale report, a queued host
+and a GPU request with no reading each returned 75 when tested alone.
+The [input tests](../internal/fleet/decode_test.go) cover ambiguous fields.
+
+Keep selection advisory. Two agents can pick the same host before either
+reserves it. Next, test simultaneous requests on two real machines and
+verify that the destination queues the second job when only one fits.
+Check GPU readings against a physical device before relying on them.

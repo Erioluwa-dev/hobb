@@ -201,7 +201,11 @@ func (r runner) run(args []string) int {
 	if *learnFlag {
 		learn = &learned{args: fs.Args(), cache: *cache}
 	}
-	return r.child(cmd, job, err == nil && !job.Nested, learn)
+	measured := err == nil && !job.Nested
+	if learn != nil && !measured {
+		fmt.Fprintln(r.stderr, "hobb: --learn: no measurement recorded: this run did not use its own memory scope")
+	}
+	return r.child(cmd, job, measured, learn)
 }
 
 func (r runner) request(req scope.Request, session string) scope.Request {
@@ -317,7 +321,7 @@ func (r runner) recordLearning(job scope.Job, l learned, began time.Time, worked
 	}
 	peak, err := job.Peak()
 	if err != nil {
-		say(err)
+		say(errors.New("memory peak is unavailable"))
 		return
 	}
 	s := estimate.Sample{

@@ -131,6 +131,9 @@ func TestRunLearnNeverTrainsOnNestedLaunch(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d, said %q", code, errs)
 	}
+	if !strings.Contains(errs, "no measurement recorded") {
+		t.Errorf("nested launch did not say no measurement was recorded: %q", errs)
+	}
 	got, err := estimate.Load(learnKey(t, []string{"go", "test", "./..."}, "unknown"))
 	if err != nil {
 		t.Fatal(err)
@@ -148,6 +151,9 @@ func TestRunLearnNeverTrainsOnUncappedLaunch(t *testing.T) {
 	code, _, errs := runs(t, f, "--learn", "--mem", "3G", "--cpus", "2", "--", "go", "test", "./...")
 	if code != 0 || !strings.Contains(errs, "without a budget") {
 		t.Fatalf("exit %d, said %q", code, errs)
+	}
+	if !strings.Contains(errs, "no measurement recorded") {
+		t.Errorf("uncapped launch did not say no measurement was recorded: %q", errs)
 	}
 	if strings.Contains(errs, "not recorded for learning") {
 		t.Errorf("tried to record an uncapped launch: %q", errs)
@@ -201,5 +207,62 @@ func TestRunLearnFlagUsage(t *testing.T) {
 		if code != 2 || errs == "" || len(f.asked) != 0 {
 			t.Errorf("%q: exit %d, said %q, asked %d", args, code, errs, len(f.asked))
 		}
+	}
+}
+
+// A job whose peak cannot be read warns generically and never leaks paths or
+// session ids, and the child still exits with its own status.
+func TestRunLearnUnavailablePeakWarningIsGeneric(t *testing.T) {
+	var peakDir string
+	e := newRunEntrance(t, func(dir string, weight, max uint64) error {
+		peakDir = dir
+		return writeKernelLimits(t, dir, weight, max)
+	})
+	const session = "session-secret-123"
+	fakeCommand(t, "go", "exit 7")
+	code, _, errs := runWithEntrance(t, &e, "--session", session, "--learn", "--mem", "3G", "--cpus", "2",
+		"--", "go", "test", "./...")
+	if code != 7 {
+		t.Fatalf("exit %d, want child's 7; said %q", code, errs)
+	}
+	if !strings.Contains(errs, "not recorded for learning") || !strings.Contains(errs, "peak") {
+		t.Errorf("no generic warning about the unavailable peak: %q", errs)
+	}
+	if peakDir == "" {
+		t.Fatal("the job scope was never created")
+	}
+	for _, secret := range []string{peakDir, session, "memory.peak", "open "} {
+		if strings.Contains(errs, secret) {
+			t.Errorf("warning leaks %q: %q", secret, errs)
+		}
+	}
+	got, err := estimate.Load(learnKey(t, []string{"go", "test", "./..."}, "unknown"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("recorded a sample without a peak: %+v", got)
+	}
+}
+
+// Unmanaged launches on any platform keep the child status and still explain
+// that no measurement was recorded.
+func TestRunLearnUnmanagedKeepsChildStatusAndSaysNoMeasurement(t *testing.T) {
+	t.Setenv("HOBB_HOME", t.TempDir())
+	fakeCommand(t, "go", "exit 9")
+	f := &fakeBudget{err: fmt.Errorf("unmanaged on this platform: %w", scope.ErrLeft)}
+	code, _, errs := runs(t, f, "--learn", "--mem", "3G", "--cpus", "2", "--", "go", "test", "./...")
+	if code != 9 {
+		t.Fatalf("exit %d, want child's 9; said %q", code, errs)
+	}
+	if !strings.Contains(errs, "no measurement recorded") {
+		t.Errorf("unmanaged launch did not say no measurement was recorded: %q", errs)
+	}
+	got, err := estimate.Load(learnKey(t, []string{"go", "test", "./..."}, "unknown"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("recorded an unmanaged run: %+v", got)
 	}
 }

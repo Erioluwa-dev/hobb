@@ -72,25 +72,28 @@ func (r runner) run(args []string) int {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(r.stderr)
 	mem := fs.String("mem", "", "memory the job needs, such as 3G or 800M; also its cap")
+	auto := fs.Bool("auto", false, "use the learned memory estimate as --mem; needs --max, --cpus and --cache cold or warm")
 	most := fs.String("max", "", "memory it may grow to, when that can be more than --mem")
 	cpus := fs.Int("cpus", 1, "cores the job keeps busy")
 	expect := fs.Duration("for", 0, "how long it will take, as a hint to others")
 	wait := fs.Duration("wait", runWait, "how long to wait for room")
 	require := fs.Bool("require-limits", false, "refuse to run unless hobb can apply and verify the resource limits")
 	learnFlag := fs.Bool("learn", false, "record this measured run to learn future memory estimates")
-	cache := fs.String("cache", "unknown", "cache state for --learn: unknown, cold or warm")
+	cache := fs.String("cache", "unknown", "cache state for --learn or --auto: unknown, cold or warm")
 	session := fs.String("session", "", "who asks; default: found by itself")
 	outside := fs.String(scope.OutsideFlag[2:], "", "used by hobb itself")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cacheGiven := false
-	fs.Visit(func(f *flag.Flag) { cacheGiven = cacheGiven || f.Name == "cache" })
+	seen := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	cacheGiven := seen["cache"]
 	usageErr := func(format string, a ...any) int {
 		fmt.Fprintf(r.stderr, "hobb run: "+format+"\n", a...)
 		return 2
 	}
-	req := scope.Request{CPUs: *cpus, For: *expect, Wait: *wait, Strict: *require}
+	strict := *require || *auto
+	req := scope.Request{CPUs: *cpus, For: *expect, Wait: *wait, Strict: strict}
 	if *mem != "" {
 		n, err := parseSize(*mem)
 		if err != nil {
@@ -114,10 +117,18 @@ func (r runner) run(args []string) int {
 		return usageErr("--cpus is at least 1, and --wait and --for are not negative")
 	case *session != "" && !scope.Valid(*session):
 		return usageErr("--session takes 8 to 64 letters, digits and dashes")
-	case !*learnFlag && cacheGiven:
-		return usageErr("--cache only goes with --learn")
+	case !*learnFlag && !*auto && cacheGiven:
+		return usageErr("--cache only goes with --learn or --auto")
 	case *cache != "unknown" && *cache != "cold" && *cache != "warm":
 		return usageErr("--cache is unknown, cold or warm")
+	case *auto && seen["mem"]:
+		return usageErr("--auto takes memory from the estimate; do not also pass --mem")
+	case *auto && !seen["max"]:
+		return usageErr("--auto needs an explicit --max")
+	case *auto && !seen["cpus"]:
+		return usageErr("--auto needs an explicit --cpus")
+	case *auto && *cache == "unknown":
+		return usageErr("--auto needs a known --cache: cold or warm")
 	}
 	// Before the wait: a command that is not there needs no room.
 	path, err := exec.LookPath(fs.Arg(0))
@@ -127,6 +138,15 @@ func (r runner) run(args []string) int {
 			return 126
 		}
 		return 127
+	}
+	if *auto {
+		if code := r.applyAuto(&req, *cache, fs.Args()); code != 0 {
+			return code
+		}
+	}
+	strictNote := "--require-limits"
+	if *auto {
+		strictNote = "--auto requires --require-limits"
 	}
 	started := heavy.Program(fs.Args())
 	if len(started) == 0 {
@@ -140,8 +160,15 @@ func (r runner) run(args []string) int {
 		if asked, ok := r.Outside(r.request(req, *session)); ok {
 			if exe, xerr := os.Executable(); xerr == nil {
 				again := []string{"hobb", "run", scope.OutsideFlag, asked, "--wait", wait.String(), "--cpus", strconv.Itoa(*cpus)}
-				if *require {
+				if *auto {
+					again = append(again, "--auto")
 					if *most != "" {
+						again = append(again, "--max", *most)
+					}
+					again = append(again, "--cache", *cache)
+				}
+				if strict {
+					if *most != "" && !*auto {
 						again = append(again, "--max", *most)
 					}
 					again = append(again, "--require-limits")
@@ -162,25 +189,25 @@ func (r runner) run(args []string) int {
 		fmt.Fprintf(r.stderr, "hobb: NOT started: %s. `hobb budget` shows who holds what; ask for less, or wait longer in the background with --wait 1h\n", refused.Short)
 		return exitNoRoom
 	}
-	if *require && err != nil {
-		fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be set (--require-limits): %v; this is a setup failure, not a busy machine\n", err)
+	if strict && err != nil {
+		fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be set (%s): %v; this is a setup failure, not a busy machine\n", strictNote, err)
 		return exitNoLimits
 	}
 	// A service manager may report success while the kernel shows no such
 	// limit. Strict runs read the kernel's own files before starting anything.
-	if *require {
+	if strict {
 		if req.Max > 0 && job.Cap > req.Max {
 			if !job.Nested {
 				r.Failed(job)
 			}
-			fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be verified (--require-limits): job cap %s is above --max %s; this is a setup failure, not a busy machine\n", scope.Size(job.Cap), scope.Size(req.Max))
+			fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be verified (%s): job cap %s is above --max %s; this is a setup failure, not a busy machine\n", strictNote, scope.Size(job.Cap), scope.Size(req.Max))
 			return exitNoLimits
 		}
 		if verr := job.VerifyLimits(); verr != nil {
 			if !job.Nested {
 				r.Failed(job)
 			}
-			fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be verified (--require-limits): %v; this is a setup failure, not a busy machine\n", verr)
+			fmt.Fprintf(r.stderr, "hobb: NOT started: limits could not be verified (%s): %v; this is a setup failure, not a busy machine\n", strictNote, verr)
 			return exitNoLimits
 		}
 	}
@@ -206,6 +233,37 @@ func (r runner) run(args []string) int {
 		fmt.Fprintln(r.stderr, "hobb: --learn: no measurement recorded: this run did not use its own memory scope")
 	}
 	return r.child(cmd, job, measured, learn)
+}
+
+// applyAuto fills req.Memory from the trusted estimate for the command and
+// cache state once, before asking the budget or starting anything.
+func (r runner) applyAuto(req *scope.Request, cache string, args []string) int {
+	dir, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot determine the working directory")
+		return 1
+	}
+	key, err := estimate.Key(dir, args, cache)
+	if err != nil {
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot use an estimate for this command; it is not supported or is invalid")
+		return 2
+	}
+	samples, err := estimate.Load(key)
+	if err != nil {
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot read recorded estimate history")
+		return 1
+	}
+	f := estimate.Predict(samples)
+	if f.Reserve == 0 {
+		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto has no trusted memory estimate: %s\n", f.Reason)
+		return 2
+	}
+	if f.Reserve > req.Max {
+		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto estimate reserve %s is above --max %s\n", scope.Size(f.Reserve), scope.Size(req.Max))
+		return 2
+	}
+	req.Memory = f.Reserve
+	return 0
 }
 
 func (r runner) request(req scope.Request, session string) scope.Request {
@@ -421,10 +479,17 @@ func budgetWith(args []string, e budgeter, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "hobb: %v\n", err)
 		return 1
 	}
-	if *asJSON {
-		return writeJSON(stdout, stderr, b)
-	}
 	now := time.Now()
+	hint := firstWait(b, now)
+	if *asJSON {
+		if hint == 0 {
+			return writeJSON(stdout, stderr, b)
+		}
+		return writeJSON(stdout, stderr, struct {
+			scope.Budget
+			FirstWait time.Duration `json:"first_wait_estimate_ns"`
+		}{b, hint})
+	}
 	fmt.Fprintln(stdout, freeNow(b))
 	for _, u := range b.Holding {
 		fmt.Fprintf(stdout, "  held: %s, using %s\n", u.Line(now), scope.Size(u.Used))
@@ -434,6 +499,9 @@ func budgetWith(args []string, e budgeter, stdout, stderr io.Writer) int {
 	}
 	for i, u := range b.Waiting {
 		fmt.Fprintf(stdout, "  waiting, %d in line: %s\n", i+1, u.Line(now))
+	}
+	if hint > 0 {
+		fmt.Fprintf(stdout, "  first job may fit in about %s if current jobs finish on schedule\n", max(time.Second, hint.Round(time.Second)))
 	}
 	fmt.Fprintln(stdout, "nothing is reserved by looking; to take it: hobb run --mem <size> --cpus <n> -- <command>")
 	return 0

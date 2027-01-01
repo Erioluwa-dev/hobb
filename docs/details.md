@@ -186,24 +186,34 @@ only: no command text, arguments, paths, environment or session ids.
 ### How it decides
 
 `hobb estimate` prints the lowest and highest observed peak, a reserve, or a
-reason no reservation is suggested. There is no suggestion when:
+reason no reservation is suggested. Only the latest ten successful, uncapped
+samples count. Older samples and failed or capped runs are ignored. There is
+no suggestion when:
 
 - any of the latest five stored samples is capped;
-- any successful uncapped sample has a peak of zero;
-- there are fewer than five successful, uncapped, measured samples with a peak
-  above zero;
-- the peak varies too widely: the highest minus the lowest is more than half
-  the lowest;
+- any of those ten samples has a peak of zero;
+- there are fewer than five of them;
+- the peak varies too widely: among samples not at their limit, the highest
+  minus the lowest is more than half the lowest;
 - the reserve would overflow.
 
-Otherwise the reserve is the highest observed peak plus 25%, rounded up to a
-whole MiB, with a 64 MiB floor. The stored `cap` is never used to shrink the
-reserve, so a tight cap cannot pull it down. Only `peak`, `success` and
-`capped` affect the forecast.
+The kernel's `memory.peak` includes page cache, so a job that writes large
+files can fill its cap and still succeed. A sample is at its limit when it has
+a `cap` and its peak is within 1 MiB of it or above it. Such a sample only
+shows that the cap was enough. It counts towards the five runs, but not towards
+the range check.
+
+Otherwise the reserve is the larger of two numbers: the highest peak among
+samples not at their limit plus 25%, and the largest `cap` among samples at
+their limit, with no headroom. It is rounded up to a whole MiB, with a 64 MiB
+floor. So five runs at a 200 MiB cap give a 200 MiB reserve. When at-limit
+samples set the reserve, the reason says so. The low and high values are the
+observed peaks, so high can be a page above the reserve.
 
 The range shows how much past peaks differed; it is not a guaranteed bound.
-The next run can use more than the reserve. The estimate never sets `--mem` or
-`--max`. With `--json`, the output has `count`, `low_bytes`, `high_bytes`,
+The next run can use more than the reserve. The estimate never runs anything.
+`hobb run --auto` uses the reserve as `--mem`; `--max` is always set by you.
+With `--json`, the output has `count`, `low_bytes`, `high_bytes`,
 `reserve_bytes`, `reserve_mib`, `reason` and `advice`; `advice` is always
 present, and the byte fields and `reserve_mib` are integers.
 

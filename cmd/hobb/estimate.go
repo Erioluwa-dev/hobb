@@ -23,10 +23,12 @@ reads history; it never runs the command or writes anything.
 
 Numbers:
   count       successful, uncapped runs with a recorded peak used for the
-              memory forecast.
+              memory forecast (the latest 10 at most).
   peak        lowest and highest observed memory peak in those runs.
-  reserve     highest peak plus 25%, rounded up to whole MiB and floored at
-              64 MiB. Only run --auto applies this as the reservation.
+  reserve     highest peak plus 25%, or the largest cap of runs that reached
+              their cap (no headroom), whichever is larger. Rounded up to
+              whole MiB and floored at 64 MiB. Only run --auto applies this
+              as the reservation.
   cpu suggestion
               ceiling of the p90 (90th percentile) of CPU time divided by
               elapsed wall time, across valid successful runs. A result of 2 means

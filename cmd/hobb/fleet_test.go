@@ -29,9 +29,10 @@ type fleetFixture struct {
 		cpus   int
 		gpu    uint64
 	}
-	chooseResult string
-	chooseErr    error
-	chooseCalls  int
+	chooseResult  string
+	chooseSkipped []fleet.Skipped
+	chooseErr     error
+	chooseCalls   int
 }
 
 func newFleetFixture(t *testing.T) *fleetFixture {
@@ -65,11 +66,11 @@ func newFleetFixture(t *testing.T) *fleetFixture {
 		f.diskCalls++
 		return f.disk.read, f.disk.write
 	}
-	fleetChoose = func(in []fleet.Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (string, error) {
+	fleetChoose = func(in []fleet.Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (string, []fleet.Skipped, error) {
 		f.chooseCalls++
 		f.chosen.in = append([]fleet.Snapshot(nil), in...)
 		f.chosen.now, f.chosen.memory, f.chosen.cpus, f.chosen.gpu = now, memory, cpus, gpu
-		return f.chooseResult, f.chooseErr
+		return f.chooseResult, f.chooseSkipped, f.chooseErr
 	}
 	return f
 }
@@ -368,5 +369,93 @@ func TestFleetChooseAccepts128Snapshots(t *testing.T) {
 	}
 	if f.chooseCalls != 1 || len(f.chosen.in) != 128 {
 		t.Fatalf("Choose saw %d snapshots", len(f.chosen.in))
+	}
+}
+
+func runRealChoose(t *testing.T, f *fleetFixture, input string, extra ...string) (int, string, string) {
+	t.Helper()
+	fleetChoose = fleet.Choose
+	var out, errs bytes.Buffer
+	args := append([]string{"choose", "--mem", "1G", "--cpus", "1"}, extra...)
+	code := fleetCmd(args, strings.NewReader(input), &out, &errs)
+	return code, out.String(), errs.String()
+}
+
+func TestFleetChooseSkipsFastClockAndUsesGoodHost(t *testing.T) {
+	f := newFleetFixture(t)
+	a := snapshotLine("a", f.now.Add(-time.Second), 2<<30, 8<<30, 2, 8, 0)
+	b := snapshotLine("b", f.now.Add(3*time.Second), 6<<30, 8<<30, 6, 8, 0)
+	input := a + "\n" + b + "\n"
+	code, out, errs := runRealChoose(t, f, input)
+	if code != 0 || out != "a\n" {
+		t.Fatalf("code %d out %q stderr %q", code, out, errs)
+	}
+	if errs != "hobb: skipped b: its clock is 3s ahead of this machine\n" {
+		t.Fatalf("stderr %q", errs)
+	}
+	code, out, errs = runRealChoose(t, f, input, "--json")
+	if code != 0 || out != "{\"host\":\"a\"}\n" {
+		t.Fatalf("json code %d out %q stderr %q", code, out, errs)
+	}
+	if !strings.Contains(errs, "skipped b: its clock is 3s ahead") {
+		t.Fatalf("json stderr %q", errs)
+	}
+}
+
+func TestFleetChooseSkipsStaleHostAndUsesGoodHost(t *testing.T) {
+	f := newFleetFixture(t)
+	a := snapshotLine("a", f.now.Add(-31*time.Second), 6<<30, 8<<30, 6, 8, 0)
+	b := snapshotLine("b", f.now, 2<<30, 8<<30, 2, 8, 0)
+	code, out, errs := runRealChoose(t, f, a+"\n"+b+"\n")
+	if code != 0 || out != "b\n" {
+		t.Fatalf("code %d out %q stderr %q", code, out, errs)
+	}
+	want := "hobb: skipped a: its snapshot is 31s old, over the 30s limit (or its clock is behind)\n"
+	if errs != want {
+		t.Fatalf("stderr %q", errs)
+	}
+}
+
+func TestFleetChooseOnlyFastHostExits75WithWarning(t *testing.T) {
+	f := newFleetFixture(t)
+	b := snapshotLine("b", f.now.Add(3*time.Second), 6<<30, 8<<30, 6, 8, 0)
+	code, out, errs := runRealChoose(t, f, b+"\n")
+	if code != 75 || out != "" {
+		t.Fatalf("code %d out %q stderr %q", code, out, errs)
+	}
+	skip := strings.Index(errs, "skipped b: its clock is 3s ahead")
+	fit := strings.Index(errs, "no host fits")
+	if skip < 0 || fit < skip {
+		t.Fatalf("stderr %q", errs)
+	}
+}
+
+func TestFleetChooseClockBoundariesAreAccepted(t *testing.T) {
+	f := newFleetFixture(t)
+	a := snapshotLine("a", f.now.Add(2*time.Second), 2<<30, 8<<30, 2, 8, 0)
+	b := snapshotLine("b", f.now.Add(-30*time.Second), 1<<30, 8<<30, 1, 8, 0)
+	code, out, errs := runRealChoose(t, f, a+"\n"+b+"\n")
+	if code != 0 || out != "a\n" || errs != "" {
+		t.Fatalf("code %d out %q stderr %q", code, out, errs)
+	}
+}
+
+func TestFleetChooseDuplicateWithSkippedCopyExits2(t *testing.T) {
+	f := newFleetFixture(t)
+	a := snapshotLine("a", f.now, 2<<30, 8<<30, 2, 8, 0)
+	fast := snapshotLine("a", f.now.Add(10*time.Second), 2<<30, 8<<30, 2, 8, 0)
+	code, out, errs := runRealChoose(t, f, a+"\n"+fast+"\n")
+	if code != 2 || out != "" {
+		t.Fatalf("code %d out %q stderr %q", code, out, errs)
+	}
+}
+
+func TestFleetChooseInvalidNumbersOnFastHostExits2(t *testing.T) {
+	f := newFleetFixture(t)
+	a := snapshotLine("a", f.now, 2<<30, 8<<30, 2, 8, 0)
+	bad := snapshotLine("b", f.now.Add(10*time.Second), 9<<30, 8<<30, 2, 8, 0)
+	code, out, errs := runRealChoose(t, f, a+"\n"+bad+"\n")
+	if code != 2 || out != "" {
+		t.Fatalf("code %d out %q stderr %q", code, out, errs)
 	}
 }

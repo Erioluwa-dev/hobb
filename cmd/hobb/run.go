@@ -245,26 +245,26 @@ func (r runner) run(args []string) int {
 func (r runner) applyAuto(req *scope.Request, cache string, args []string) int {
 	dir, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot determine the working directory; pass --mem <size> instead of --auto")
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot determine the working directory; pass --mem <size> instead of --auto and --cache")
 		return exitNoEstimate
 	}
 	key, err := estimate.Key(dir, args, cache)
 	if err != nil {
-		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot use an estimate for this command; it is not supported or is invalid; pass --mem <size> instead of --auto")
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot use an estimate for this command; it is not supported or is invalid; pass --mem <size> instead of --auto and --cache")
 		return exitNoEstimate
 	}
 	samples, err := estimate.Load(key)
 	if err != nil {
-		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot read recorded estimate history; pass --mem <size> instead of --auto")
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot read recorded estimate history; pass --mem <size> instead of --auto and --cache")
 		return exitNoEstimate
 	}
 	f := estimate.Predict(samples)
 	if f.Reserve == 0 {
-		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto has no trusted memory estimate: %s; pass --mem <size> instead of --auto\n", f.Reason)
+		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto has no trusted memory estimate: %s; pass --mem <size> --learn instead of --auto to record a run\n", f.Reason)
 		return exitNoEstimate
 	}
 	if f.Reserve > req.Max {
-		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto estimate reserve %s is above --max %s; raise --max, or pass --mem <size> instead of --auto\n", scope.Size(f.Reserve), scope.Size(req.Max))
+		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto estimate reserve %s is above --max %s; raise --max, or pass --mem <size> instead of --auto and --cache\n", scope.Size(f.Reserve), scope.Size(req.Max))
 		return exitNoEstimate
 	}
 	req.Memory = f.Reserve

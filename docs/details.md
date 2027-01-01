@@ -119,7 +119,8 @@ A job can still hit its cap.
 - there is no trusted estimate
 - the estimate is above `--max`
 
-Pass `--mem` instead of `--auto` to run without an estimate. For the last case
+Pass `--mem` instead of `--auto` and `--cache` to run without an estimate. Keep
+`--cache` if you add `--learn` to record the run. For the last case
 you can also raise `--max`. Wrong flag use exits 2, no room within `--wait`
 exits 75 and limits that cannot be set or verified exit 69. A command that
 starts returns its own code, which can be any number, including 78.

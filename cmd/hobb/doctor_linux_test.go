@@ -118,7 +118,7 @@ func TestDoctorCgroupV2Controllers(t *testing.T) {
 				}
 				return []byte(c.content), nil
 			}
-			got := cgroupFrom(read)
+			got := cgroupFrom(0, nil, read)
 			if !got.Applicable || got.Mounted != c.mounted || got.CPU != c.cpu || got.Memory != c.memory {
 				t.Errorf("cgroup = %+v", got)
 			}
@@ -144,4 +144,149 @@ func TestDoctorCommandIsBounded(t *testing.T) {
 	if took := time.Since(start); took > time.Second {
 		t.Fatalf("bounded command took %s", took)
 	}
+}
+
+type cgFixture struct {
+	files  map[string]string
+	show   string
+	runErr error
+	ran    [][]string
+	read   []string
+}
+
+func (f *cgFixture) run(args ...string) (string, error) {
+	f.ran = append(f.ran, args)
+	return f.show, f.runErr
+}
+
+func (f *cgFixture) readFile(path string) ([]byte, error) {
+	f.read = append(f.read, path)
+	if s, ok := f.files[path]; ok {
+		return []byte(s), nil
+	}
+	return nil, fs.ErrNotExist
+}
+
+const (
+	rootCtl     = "/sys/fs/cgroup/cgroup.controllers"
+	fallbackCtl = "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/cgroup.controllers"
+)
+
+func TestDoctorCgroupUserManagerDelegation(t *testing.T) {
+	f := &cgFixture{
+		show:  "Version=249\nControlGroup=/user.slice/user-1000.slice/user@1000.service\n",
+		files: map[string]string{rootCtl: "cpuset cpu io memory pids\n", fallbackCtl: "memory pids\n"},
+	}
+	got := cgroupFrom(1000, f.run, f.readFile)
+	if !got.Mounted || got.CPU || !got.Memory {
+		t.Fatalf("cgroup = %+v", got)
+	}
+	if !reflect.DeepEqual(got.Controllers, []string{"memory", "pids"}) {
+		t.Errorf("controllers = %v", got.Controllers)
+	}
+	want := []string{"show", "--property=Version", "--property=ControlGroup", "--no-pager"}
+	if len(f.ran) != 1 || !reflect.DeepEqual(f.ran[0], append([]string{"--user"}, want...)) {
+		t.Errorf("systemctl calls = %v", f.ran)
+	}
+	rep := reportFor(got)
+	if rep.PrerequisitesMet {
+		t.Fatal("prerequisites met without cpu")
+	}
+	joined := strings.Join(rep.Missing, "\n")
+	if !strings.Contains(joined, "cpu") || !strings.Contains(joined, "not delegated to the user manager") {
+		t.Errorf("missing = %q", joined)
+	}
+	if strings.Contains(joined, "memory") {
+		t.Errorf("memory reported missing: %q", joined)
+	}
+	for _, want := range []string{"/etc/systemd/system/user@.service.d/delegate.conf", "Delegate=pids memory cpu", "sudo systemctl daemon-reload"} {
+		if !strings.Contains(rep.NextStep, want) {
+			t.Errorf("next step %q lacks %q", rep.NextStep, want)
+		}
+	}
+}
+
+func TestDoctorCgroupUserManagerDelegated(t *testing.T) {
+	f := &cgFixture{
+		show:  "ControlGroup=/user.slice/user-1000.slice/user@1000.service\nVersion=255\n",
+		files: map[string]string{rootCtl: "cpu memory pids\n", fallbackCtl: "cpu memory pids\n"},
+	}
+	got := cgroupFrom(1000, f.run, f.readFile)
+	if !got.CPU || !got.Memory || !got.Mounted {
+		t.Fatalf("cgroup = %+v", got)
+	}
+	if rep := reportFor(got); !rep.PrerequisitesMet {
+		t.Errorf("not met: %v", rep.Missing)
+	}
+}
+
+func TestDoctorCgroupRootUnchanged(t *testing.T) {
+	f := &cgFixture{files: map[string]string{rootCtl: "cpu memory\n"}}
+	got := cgroupFrom(0, f.run, f.readFile)
+	if !got.CPU || !got.Memory || len(f.ran) != 0 || !reflect.DeepEqual(f.read, []string{rootCtl}) {
+		t.Errorf("cgroup = %+v ran=%v read=%v", got, f.ran, f.read)
+	}
+}
+
+func TestDoctorCgroupUserPathChoice(t *testing.T) {
+	custom := "/sys/fs/cgroup/user.slice/custom/cgroup.controllers"
+	for name, c := range map[string]struct {
+		show, wantPath string
+		runErr         error
+	}{
+		"valid":         {show: "Version=255\nControlGroup=/user.slice/custom\n", wantPath: custom},
+		"swapped order": {show: "ControlGroup=/user.slice/custom\nVersion=255\n", wantPath: custom},
+		"missing":       {show: "Version=255\n", wantPath: fallbackCtl},
+		"empty":         {show: "Version=255\nControlGroup=\n", wantPath: fallbackCtl},
+		"root slash":    {show: "ControlGroup=/\n", wantPath: fallbackCtl},
+		"relative":      {show: "ControlGroup=user.slice/custom\n", wantPath: fallbackCtl},
+		"dot dot":       {show: "ControlGroup=/user.slice/../x\n", wantPath: fallbackCtl},
+		"double slash":  {show: "ControlGroup=/user.slice//custom\n", wantPath: fallbackCtl},
+		"trailing":      {show: "ControlGroup=/user.slice/custom/\n", wantPath: fallbackCtl},
+		"dot":           {show: "ControlGroup=/user.slice/./custom\n", wantPath: fallbackCtl},
+		"run fails":     {runErr: errors.New("no bus"), wantPath: fallbackCtl},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &cgFixture{show: c.show, runErr: c.runErr,
+				files: map[string]string{rootCtl: "cpu memory\n", c.wantPath: "cpu memory\n"}}
+			got := cgroupFrom(1000, f.run, f.readFile)
+			if !got.CPU || !got.Memory {
+				t.Errorf("cgroup = %+v, read %v", got, f.read)
+			}
+			if f.read[len(f.read)-1] != c.wantPath {
+				t.Errorf("read %v, want last %s", f.read, c.wantPath)
+			}
+		})
+	}
+}
+
+func TestDoctorCgroupUserFileUnreadable(t *testing.T) {
+	f := &cgFixture{show: "ControlGroup=/user.slice/x\n", files: map[string]string{rootCtl: "cpu memory pids\n"}}
+	got := cgroupFrom(1000, f.run, f.readFile)
+	if !got.Mounted || got.CPU || got.Memory || got.Error == "" {
+		t.Fatalf("cgroup = %+v", got)
+	}
+	if !strings.Contains(got.Error, "/sys/fs/cgroup/user.slice/x/cgroup.controllers") {
+		t.Errorf("error = %q", got.Error)
+	}
+	rep := reportFor(got)
+	if rep.PrerequisitesMet {
+		t.Error("met with unreadable user file")
+	}
+	var out strings.Builder
+	writeDoctorText(&out, rep)
+	if !strings.Contains(out.String(), got.Error) {
+		t.Errorf("text lacks error:\n%s", out.String())
+	}
+}
+
+// reportFor builds a report around a cgroup result with everything else healthy.
+func reportFor(cg DoctorCgroupV2) DoctorReport {
+	return buildDoctorReport(doctorProbe{
+		goos: "linux", goarch: "amd64",
+		wsl:     func() bool { return false },
+		git:     func() DoctorGit { return DoctorGit{Available: true, Path: "/usr/bin/git", Version: "git version 2"} },
+		systemd: func() DoctorSystemd { return DoctorSystemd{Applicable: true, Manager: "user", Reachable: true} },
+		cgroup:  func() DoctorCgroupV2 { return cg },
+	})
 }

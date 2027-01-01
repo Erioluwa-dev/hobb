@@ -48,8 +48,10 @@ down what the job needs, waits its turn, and starts it in a group of its own:
 - With `--require-limits`, a limit setup failure says `NOT started` and exits
   69. This is a setup failure, not a busy machine. hobb does not retry it
   automatically. Without the flag, hobb warns and runs the command as before.
+- With `--auto`, if no reservation can be picked, it says `NOT started` and
+  exits 78. See [automatic reservations](#automatic-reservations-and-queue-estimates).
 - A command that starts returns its own exit code, which can be any child
-  code, not only 69 or 75.
+  code, not only 69, 75 or 78.
 - Afterwards it says when the job needed much more or much less than was kept, or
   hardly worked at all: a command that only waits for others needs no `hobb run`.
 
@@ -71,6 +73,322 @@ exit 69 instead. Limit verification reads `memory.max` and `cpu.weight` from the
 job's cgroup and rejects missing or different values. It does not verify a hard
 CPU quota. In the [Daytona pilot](logbook.md#daytona-pilot-on-december-30),
 systemd accepted the settings even when Linux had no controller files for the job.
+
+## Command memory estimates
+
+`hobb estimate` is an advisory forecast of memory for a command, based on
+earlier runs recorded by `hobb run --learn`. Estimate learning is off by
+default: without `--learn`, `hobb run` stores no estimate samples.
+`hobb estimate` only reads the stored numbers. It never runs the command, and
+it never writes files or folders.
+
+```bash
+hobb run --learn --cache warm --mem 512M --require-limits -- go test -count=1 .
+hobb estimate --json --cache warm -- go test -count=1 .
+```
+
+The first command runs under the shared budget with a 512 MB cap and records
+one sample when the job ends, including a failed job. `--require-limits` makes
+hobb refuse to start (exit 69) if it cannot apply and verify the limits. A run
+that hobb could not cap, or that reuses an outer scope, is not recorded.
+
+Learning currently requires Linux, a reachable systemd manager and the
+kernel's cgroup v2 `memory.peak` file. On other systems or without the manager,
+`--learn` records nothing and `hobb estimate` only reads whatever samples
+already exist.
+
+### Automatic reservations and queue estimates
+
+After five valid runs, `hobb estimate` reports median unused reserved memory
+and suggests a CPU count by rounding up the 90th percentile of CPU time
+divided by elapsed time. Check `has_usage_history` before using the unused
+byte count. A zero CPU suggestion means there is no recommendation.
+The operator still sets `--cpus`.
+
+See [the opt-in example](../README.md#reserve-memory-automatically-on-linux).
+Use `--cache warm` or `--cache cold`. The command checks the estimate once
+before it queues. A reservation can be smaller than the hard limit. Changes
+in arguments can change demand even when the command type stays the same.
+A job can still hit its cap.
+
+`--auto` prints `NOT started` and exits 78 when it cannot pick a reservation:
+
+- the working directory is unknown
+- the command type is not supported
+- the recorded history cannot be read
+- there is no trusted estimate
+- the estimate is above `--max`
+
+Pass `--mem` instead of `--auto` and `--cache` to run without an estimate. Keep
+`--cache` if you add `--learn` to record the run. For the last case
+you can also raise `--max`. Wrong flag use exits 2, no room within `--wait`
+exits 75 and limits that cannot be set or verified exit 69. A command that
+starts returns its own code, which can be any number, including 78.
+
+When holders provide `--for`, `hobb budget` can estimate when enough CPU
+and memory will be free for the first waiting job. JSON reports
+`first_wait_estimate_ns` in nanoseconds. Hobb omits the estimate if a
+duration is missing or overdue, or the releases cannot explain the wait.
+This assumes no other job passes the waiter and no new pressure appears.
+
+### Grouping and the cache state
+
+- The key is a hash of three things: the absolute cleaned working directory,
+  the command type and the selected cache state. Raw paths, arguments and the
+  environment are not stored.
+- The supported command types are `go test`, `go build`, `cargo test`,
+  `cargo build`, `npm test`, `npm run build`, `npm run test`, `yarn test`,
+  `yarn build`, `yarn run build`, `pnpm test`, `pnpm build`, `pnpm run build`,
+  `bun test` and `bun run build`. Any other command is refused.
+- The program name must match exactly. Full paths, wrappers such as `bash -c`
+  or `env`, and other subcommands are refused.
+- Flags and arguments after the command type are not part of the key. For
+  example, `go test -race ./...` and `go test -count=1 .` in the same folder
+  and cache state share one history. Different folders, command types or
+  cache states do not.
+- `--cache` accepts only `unknown`, `cold` or `warm`. It defaults to `unknown`,
+  works with `--learn` or `--auto`, and must match between the run and the
+  estimate. Hobb does not infer it, and one state never reads another state's
+  samples.
+- That hash is an unsalted SHA-256 of the cleaned directory, command type
+  and cache state. Anyone who can read the `estimate` folder can hash a guessed
+  directory to confirm it was used; the hash hides nothing from them.
+- The directory is made absolute and cleaned, not resolved through symlinks.
+  Path aliases such as a symlink, bind mount or different mount path therefore
+  produce different keys and split one directory's history.
+
+### What a sample holds
+
+Each sample is one JSON line with these fields: `peak`, `reserved`, `cap`,
+`cpu`, `elapsed`, `success` and `capped`. The file holds numbers and booleans
+only: no command text, arguments, paths, environment or session ids.
+
+- `peak`, `reserved` and `cap` are byte counts. `peak` is the job's memory
+  high-water mark from the kernel's cgroup `memory.peak`. `memory.peak`
+  includes page cache, so `peak` is not a working-set figure: unlike hobb's
+  own hints, which use `memory.current` without file cache,
+  a run that only read cached files can still show a high `peak`.
+  `reserved` is the
+  memory kept by `--mem`. `cap` is the job's kill limit, from `--mem`, `--max`
+  or the default cap.
+- `cpu` is the command's CPU time, user plus system, including work of children
+  it waited for. It is a Go duration stored as integer nanoseconds, not a
+  percentage. `elapsed` is wall-clock time, also a duration in integer
+  nanoseconds.
+- `success` is true when the job exited with code 0. `capped` is true when the
+  kernel killed a process at the job's limit.
+- Samples are kept in the `estimate` folder inside hobb's state folder
+  (`$HOBB_HOME`, else `$XDG_STATE_HOME/hobb` or `~/.local/state/hobb`),
+  readable by you only. Each key keeps the latest 64 samples; new ones push
+  older ones out. To remove all estimate history, delete the `estimate` folder
+  in the state folder. [History](#history) is separate.
+
+### How it decides
+
+`hobb estimate` prints the lowest and highest observed peak, a reserve, or a
+reason no reservation is suggested. Only the latest ten successful, uncapped
+samples count. Older samples and failed or capped runs are ignored. There is
+no suggestion when:
+
+- any of the latest five stored samples is capped;
+- any of those ten samples has a peak of zero;
+- there are fewer than five of them;
+- the peak varies too widely: among samples not at their limit, the highest
+  minus the lowest is more than half the lowest;
+- the reserve would overflow.
+
+The kernel's `memory.peak` includes page cache, so a job that writes large
+files can fill its cap and still succeed. A sample is at its limit when it has
+a `cap` and its peak is within 1 MiB of it or above it. Such a sample only
+shows that the cap was enough. It counts towards the five runs, but not towards
+the range check.
+
+Otherwise the reserve is the larger of two numbers: the highest peak among
+samples not at their limit plus 25%, and the largest `cap` among samples at
+their limit, with no headroom. It is rounded up to a whole MiB, with a 64 MiB
+floor. So five runs at a 200 MiB cap give a 200 MiB reserve. When at-limit
+samples set the reserve, the reason says so. The low and high values are the
+observed peaks, so high can be a page above the reserve.
+
+The range shows how much past peaks differed; it is not a guaranteed bound.
+The next run can use more than the reserve. The estimate never runs anything.
+`hobb run --auto` uses the reserve as `--mem`; `--max` is always set by you.
+With `--json`, the output has `count`, `low_bytes`, `high_bytes`,
+`reserve_bytes`, `reserve_mib`, `reason` and `advice`; `advice` is always
+present, and the byte fields and `reserve_mib` are integers.
+
+`--mem` reserves memory and also caps the job unless you set a higher `--max`.
+When the peak may exceed the reserved amount, use
+`hobb run --mem <reserve> --max <larger>`: it keeps the reserve and kills only
+above `--max`. Memory used above `--mem` is not promised to other jobs.
+
+## Doctor
+
+```bash
+hobb doctor            # text report
+hobb doctor --json     # one JSON object
+```
+
+`hobb doctor` is read-only and never launches a job. Every probe is bounded:
+`git --version` and `systemctl show --property=Version --no-pager` stop after
+3 seconds, with a 500 ms wait delay; the rest are file and environment reads.
+It checks OS and architecture, WSL, Git, the systemd manager and cgroup v2
+controllers. It exits 0 even when prerequisites are missing; bad arguments
+exit 2. Root checks the system manager, other users check the user manager.
+Outside Linux it marks systemd and cgroup v2 as inapplicable.
+
+Root reads `/sys/fs/cgroup/cgroup.controllers`. Other users also run
+`systemctl --user show --property=Version --property=ControlGroup --no-pager`
+(3 second bound) to find the user manager's cgroup. The `ControlGroup` value is
+used only if it is an absolute, clean path other than `/`. Otherwise doctor uses
+`/user.slice/user-<uid>.slice/user@<uid>.service`. The cpu and memory checks
+then read `cgroup.controllers` in that cgroup, because jobs of a normal user
+only get the controllers delegated to the user manager. Mounted still comes from
+the root file. If the user manager file cannot be read, `mounted` stays true,
+`cpu` and `memory` are false, and `error` says why.
+
+Before systemd 252, `user@.service` delegates only `pids memory`, so cpu is
+missing and `hobb run --require-limits` exits 69. Doctor then reports the
+controller as not delegated to the user manager. To fix it, create
+`/etc/systemd/system/user@.service.d/delegate.conf`:
+
+```ini
+[Service]
+Delegate=pids memory cpu
+```
+
+Then run `sudo systemctl daemon-reload` and log in again (or reboot). Doctor
+never changes these files.
+
+A machine can have the required tools and still fail to apply job limits.
+`prerequisites_met` only reports that the checks passed. `enforcement_proven`
+is always false because doctor starts no job. To verify the memory limit and CPU weight before launching a command, run:
+
+```bash
+hobb run --require-limits --mem 1G --cpus 1 -- <command>
+```
+
+If limits cannot be set or verified, it prints `NOT started` and exits 69.
+Without `--require-limits`, hobb warns and runs the command without limits.
+
+### JSON report
+
+`hobb doctor --json` prints one object with these fields:
+
+| Field | Meaning |
+|---|---|
+| `os`, `arch` | Runtime platform. |
+| `wsl` | True when WSL is detected from `WSL_DISTRO_NAME`, `WSL_INTEROP`, `/proc/version` or `/proc/sys/kernel/osrelease`. |
+| `git` | `available`, `path`, `version`, `error`. |
+| `systemd` | `applicable`, `manager`, `reachable`, `version`, `error`. |
+| `cgroup_v2` | `applicable`, `mounted`, `controllers`, `cpu`, `memory`, `error`. For a normal user, `controllers`, `cpu` and `memory` describe the user manager, and `root_controllers` and `user_manager_cgroup` are added. |
+| `prerequisites` | Booleans for `linux`, `git`, `systemd`, `cgroup_v2`, `cpu_controller` and `memory_controller`. |
+| `prerequisites_met` | True only when every prerequisite is true. |
+| `enforcement_proven` | Always false. |
+| `missing` | List of missing prerequisites. |
+| `next_step` | Suggested next check. |
+
+See [platform support](../README.md#platforms) for the commands available on each system.
+
+## Fleet capacity
+
+`hobb fleet` is an advisory helper for choosing among a few trusted machines.
+It only looks and suggests a host. It does not start jobs, copy hobb or install
+anything. Every host must already have hobb installed, and nothing is reserved
+until you start a job there with `hobb run`.
+
+```bash
+hobb fleet snapshot --host NAME [--gpu] [--disk]
+hobb fleet choose --mem 1G --cpus 1 [--gpu-mem 1G] [--json]
+```
+
+### Snapshot
+
+`hobb fleet snapshot --host NAME` reports the local machine as one minimal JSON
+line. `--host` sets the label used in the output; it is not a lookup. A
+snapshot has these fields:
+
+| JSON field | Meaning |
+| --- | --- |
+| `host` | label passed with `--host` |
+| `at` | time the snapshot was taken |
+| `memory_free_bytes` | free memory in bytes |
+| `memory_total_bytes` | total memory in bytes |
+| `cpus_free` | available logical CPUs |
+| `cpus` | total logical CPUs |
+| `waiting` | jobs waiting for room on this host |
+| `gpu_free_bytes` | largest free memory on one GPU, or `null` |
+| `disk_read_bytes_per_sec` | recent disk read rate, or `null` |
+| `disk_write_bytes_per_sec` | recent disk write rate, or `null` |
+
+Missing optional readings are `null`, not zero. `--gpu` asks an optional
+`nvidia-smi` probe for free memory per GPU and reports the largest single
+device, never the sum across devices. Without `--gpu`, without `nvidia-smi`, or
+when the probe fails or times out, `gpu_free_bytes` is `null`. `--disk` samples
+Linux `/proc/diskstats` briefly and reports read and write bytes per second;
+elsewhere or on failure both rates are `null`. Disk rates are information only:
+`choose` ignores them, and hobb does not reserve or limit disk I/O.
+
+### Choose
+
+`hobb fleet choose` reads one snapshot JSON line per host from stdin and prints
+the selected host name. With `--json`, it prints the result as JSON instead.
+It exits 75 and prints no host when none fit.
+
+A snapshot is skipped when it is older than 30 seconds, or when its timestamp
+is more than 2 seconds ahead of the local clock. The other hosts are still
+considered. For each skipped host, `choose` prints one line to stderr that
+names the host and the reason. Stdout and `--json` output do not change. A
+zero timestamp, a bad or duplicate host name, impossible numbers (even on a
+skipped host), a malformed or blank line, or more than 128 snapshots is still
+an error and exits 2.
+Hosts with `waiting` above zero are skipped, so queued hosts are not offered.
+A host fits when it has at least the requested free memory and free CPUs, and,
+when `--gpu-mem` is set, at least that much free memory on a single GPU. A
+missing (`null`) GPU reading does not satisfy a GPU request.
+
+Among fitting hosts, `choose` picks the greatest free memory, then the greatest
+free CPU count, then the name alphabetically. It reserves nothing. The result
+is a hint only: another job may take the room before your job starts.
+
+### Safe use
+
+Only collect snapshots from a fixed list of trusted local names and SSH
+aliases. Put those fixed names in the command; do not use `eval`, and do not
+build shell commands from names read from snapshots. For example:
+
+```bash
+{
+  hobb fleet snapshot --host local --gpu
+  ssh buildbox hobb fleet snapshot --host buildbox --gpu
+} | hobb fleet choose --mem 1G --cpus 1 --gpu-mem 1G
+```
+
+The SSH command runs the hobb already installed on that host. Nothing is
+copied or installed. `choose` never launches a job. After it prints a host,
+start the job there yourself and check capacity and limits again at the
+destination:
+
+```bash
+hobb run --mem 1G --cpus 1 --require-limits -- <command>
+```
+
+For a remote host, run that through the same fixed SSH alias. `--require-limits`
+exits 69 without starting the job if hobb cannot apply and verify limits; exit
+75 still means no room within `--wait`.
+
+### Limits and trust
+
+Read up to 128 reports from trusted sources. Each alias must be unique.
+Hobb rejects missing or null capacity fields, repeated keys and unknown keys.
+Only the GPU and disk readings are optional.
+The label comes from the sender. Never execute it as a shell command.
+A pipeline can still return a candidate if one source failed to report.
+
+Only the destination can reserve CPU and memory. GPU readings describe
+availability at sample time. Neither command reserves GPU memory or
+selects a device for the job. Linux disk rates cover recognized whole
+devices visible in the host counters. They do not measure a specific job.
 
 ## Watching it live
 

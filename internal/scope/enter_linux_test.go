@@ -42,10 +42,14 @@ type box struct {
 	stuck     bool // the move never lands
 	onSleep   func()
 	dead      map[int32]bool
+	roots     int
 }
 
 // Root is empty, as the system manager answers; the paths in /proc start with "/".
-func (b *box) Root() (string, error) { return "", b.fail["root"] }
+func (b *box) Root() (string, error) {
+	b.roots++
+	return "", b.fail["root"]
+}
 
 func (b *box) LimitSlice(name string, weight, max uint64) error {
 	b.calls = append(b.calls, fmt.Sprintf("limit %s %d %d", name, weight, max))

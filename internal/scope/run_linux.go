@@ -20,7 +20,10 @@ import (
 	"github.com/Erioluwa-dev/hobb/internal/model"
 )
 
-const askEvery = time.Second
+const (
+	askFirst = 50 * time.Millisecond
+	askEvery = time.Second
+)
 
 // Caller names who asks: the session's id and its agent's kind. An agent that
 // was started by another has the ids of both in its environment, so the nearest
@@ -44,7 +47,11 @@ func (e Entrance) Caller(getenv func(string) string) (session, agent string) {
 
 // nearest is the agent the process below runs under, 0 meaning this process.
 func (e Entrance) nearest(below int32) (pid int32, kind string, ok bool) {
-	snap, err := e.Processes()
+	pidToRead := below
+	if pidToRead == 0 {
+		pidToRead = int32(os.Getpid())
+	}
+	snap, err := e.snapshot(pidToRead)
 	if err != nil {
 		return 0, "", false
 	}
@@ -62,6 +69,8 @@ func (e Entrance) Start(pid int32, r Request, waiting func(Budget)) (Job, error)
 	if !Valid(r.Session) {
 		return Job{}, errors.New("a session id is 8 to 64 letters, digits and dashes")
 	}
+	// All ledger reads during this launch belong to the same boot.
+	e.Boot = sync.OnceValue(e.Boot)
 	group, err := e.Cgroup(pid)
 	if err != nil {
 		return Job{}, err
@@ -214,7 +223,7 @@ func (e Entrance) detached(group string, pid int32) bool {
 	if len(e.Sessions(pid)) == 0 {
 		return false
 	}
-	snap, err := e.Processes()
+	snap, err := e.snapshot(0)
 	return err == nil && slices.ContainsFunc(snap.Processes(), func(p model.ProcInfo) bool {
 		theirs, err := e.Cgroup(p.Pid)
 		return err == nil && theirs == group && engine.AgentKind(snap, p) != ""
@@ -223,8 +232,8 @@ func (e Entrance) detached(group string, pid int32) bool {
 
 // wait queues g until it is granted, and fills in when it was and its scope.
 func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(Budget)) error {
-	told := false
-	for end := e.Now().Add(patience); ; e.Sleep(min(askEvery, end.Sub(e.Now()))) {
+	told, pause := false, askFirst
+	for end := e.Now().Add(patience); ; {
 		granted, err := e.ask(g, pl)
 		late := !e.Now().Before(end)
 		switch {
@@ -239,16 +248,18 @@ func (e Entrance) wait(g *Grant, pl place, patience time.Duration, waiting func(
 			return err
 		case late:
 			e.forget(*g)
-			b, _ := e.Budget(0)
+			b, _, _ := e.budgetAt(pl, 0, false)
 			return &Refusal{fmt.Sprintf("no room for %s and %d cpus within %s; %s and %d cpus are free",
 				Size(g.Memory), g.CPUs, patience, Size(b.Memory), b.Cores)}
 		}
-		if !told && err == nil {
+		if !told && err == nil && waiting != nil {
 			told = true
-			if b, err := e.Budget(0); err == nil && waiting != nil {
+			if b, _, err := e.budgetAt(pl, 0, false); err == nil {
 				waiting(b)
 			}
 		}
+		e.Sleep(min(pause, end.Sub(e.Now())))
+		pause = min(2*pause, askEvery)
 	}
 }
 
@@ -363,6 +374,12 @@ func (e Entrance) budget(look time.Duration, readCPU bool) (Budget, time.Duratio
 	if err != nil {
 		return Budget{}, 0, err
 	}
+	return e.budgetAt(pl, look, readCPU)
+}
+
+// A queued launch already knows its slice. Read current usage and the
+// ledger again without asking systemd to resolve the same manager root.
+func (e Entrance) budgetAt(pl place, look time.Duration, readCPU bool) (Budget, time.Duration, error) {
 	l, err := e.peek()
 	if err != nil {
 		return Budget{}, 0, err

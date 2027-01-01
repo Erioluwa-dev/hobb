@@ -2,6 +2,112 @@
 
 Record the evidence, the decision and the test that could change it. Add new entries at the top. Link the change and its results when a test runs.
 
+## 2026-12-31 | Phase 7 preview builds
+
+We combined the open drafts locally at `f8dc47f`. We built the CLI twice
+with Go 1.27.5 on Linux. All six archives had identical SHA-256 digests
+across builds. Each contained the expected executable, README and license.
+We checked the file format and architecture for each target. The extracted
+Linux x64 binary ran `help` and `doctor`. The latter found the system manager
+and both CPU and memory controllers.
+
+These are unsigned local previews. Test the other five binaries on their
+target systems before publishing. WSL and physical GPUs remain untested.
+
+## 2026-12-31 | Phase 6 queue timings
+
+The [paired trials](../bench/results/queue/README.md) found a one-second
+retry delay on short jobs. Retrying after 50 ms and doubling the delay up
+to one second more than doubled throughput with eight workers compared
+with the previous Hobb version. The unmanaged workload was still faster.
+Measure longer builds under memory pressure before changing the defaults
+for automatic reservations.
+
+## 2026-12-31 | Phase 4 destination reservations
+
+We ran `118daf4` on two disposable Daytona Debian 13 machines with four
+logical CPUs and 4 GiB each. Strict mode refused to launch with exit 69
+until the systemd manager could apply the CPU and memory controls.
+
+Two selections on the same pair of reports chose alpha. We submitted two
+four-CPU jobs there through the Daytona CLI with strict limits. The first
+held all CPUs and the second queued. The second started after the first
+finished. All CPUs became available and the queue emptied. See the
+[recorded reports and timestamps](../bench/results/fleet/selection.txt).
+
+Hobb did not log in to either machine. A trusted caller chose the destination
+from a fixed list and requested a reservation there. Keep remote execution
+under the caller's control. Neither machine had a GPU.
+
+## 2026-12-31 | Phase 5 automatic memory reservations
+
+On a four CPU Daytona Linux sandbox, six warm Go test runs with a 96 MiB
+allocation suggested 151 MiB. A cold run had no history and refused to start.
+We paired fixed 512 MiB reservations with automatic reservations for 80,
+96, 112 and 160 MiB allocations. Both policies used a 512 MiB cap. All eight
+runs finished. Automatic reservations were 151, 151, 151 and 164 MiB.
+After the last run the range was too wide for another suggestion.
+
+Keep this opt-in. The command type alone cannot predict a change in input
+size. Test cold builds and multiple projects before considering a default.
+
+## 2026-12-31 | Phase 2 memory estimates
+
+We tried the advisory estimate on Linux at `c171844`. The test allocated
+a 96 MiB byte slice and wrote one byte every 4 KiB. We ran
+`go test -count=1 .` in a temporary module. The first run warmed the build
+cache without `--learn`. The estimate still showed zero samples.
+
+We then recorded six runs with `--learn --cache warm --mem 512M`.
+After five runs, Hobb suggested 147 MiB. The sixth run left that suggestion
+unchanged. We fixed the reservation at 147 MiB and kept a 512 MiB cap
+with `--max 512M` for the next ten runs. All ten succeeded. None exceeded
+the reservation. The cold cache group still had zero samples.
+
+| Runs | Peak memory per run in MiB |
+| --- | --- |
+| Initial six | 114.2, 113.8, 114.3, 115.1, 116.9, 114.6 |
+| Next ten | 118.1, 112.6, 113.9, 114.7, 112.3, 113.6, 115.5, 113.9, 114.5, 115.8 |
+
+This exercise used a small test with stable memory demand. It measured no
+throughput gain. Before enabling automatic reservations, compare predictions
+against fixed reservations on changing workloads, including cold builds,
+larger test suites and jobs that hit their caps. Count underestimates and
+failed jobs as well as unused reservations.
+Before each phase PR and before starting the next phase, report what changed,
+what passed, what remains untested and what comes next. Keep PRs in draft.
+
+## 2026-12-31 | Phase 3 installation and platform checks
+
+We started this phase on main at `260edae` so it can be reviewed independently
+of the Phase 2 draft. We installed Hobb under a temporary Linux home, ran
+`hobb doctor --json` with and without Git and systemctl on PATH, then removed
+the install. Both reports parsed. Neither created a state directory or claimed
+that the machine had enforced limits.
+
+Linux tests and race checks passed. A slow directory read sometimes left
+`hobb reclaim` reporting a complete result after the deadline. The regression
+test passed 15 consecutive runs after the fix.
+
+The CLI compiled for Linux, Windows and macOS on x64 and ARM64. These were
+temporary builds. Windows installer and upgrade tests need a Windows runner.
+Native macOS and WSL testing, package managers and release binaries remain open.
+
+## 2026-12-31 | Final milestone after Phase 4
+
+Build versioned Hobb binaries so developers can install the CLI without Go.
+Start with Linux and Windows on x86-64. Target ARM64 on both systems and
+macOS on Apple silicon and Intel where native testing is available.
+
+Build each archive from the same commit. Include the license, installation
+instructions and a list of supported commands. Generate SHA-256 checksums.
+On each target, verify the download, unpack it on a clean machine without Go,
+run `hobb help` and test the commands advertised for that platform. Record
+any gaps, especially where systemd or Linux resource controls are unavailable.
+
+Prepare a draft GitHub release with the tested archives, checksums and upgrade
+instructions. Keep publication separate from building the binaries.
+
 ## 2026-12-31 | Interrupting a job during a marker write
 
 The first 24-hour attempt stopped at start 240. The test read a marker
@@ -142,3 +248,21 @@ These are goals. The current request benchmarks cannot establish any of them.
 ### Next entry
 
 Record the date, commit, OS, agent, workload, expected result, observed result and decision. Include the failing case and a link to the raw data. Start with the limit setup failure test.
+
+### 2026-12-31. Phase 4 host selection
+
+On Linux at `986fb73`, I compared a live local report with a simulated
+second machine. The local machine had one free CPU and about 2.9 GiB free.
+The simulated machine had four free CPUs and 8 GiB free. For a job that
+needed one CPU and 1 GiB, Hobb picked the second machine as expected.
+
+A missing queue count used to look like an empty queue. Hobb now rejects
+incomplete reports. In the command test, duplicate names, a missing queue
+count and a future timestamp returned 2. A stale report, a queued host
+and a GPU request with no reading each returned 75 when tested alone.
+The [input tests](../internal/fleet/decode_test.go) cover ambiguous fields.
+
+Keep selection advisory. Two agents can pick the same host before either
+reserves it. Next, test simultaneous requests on two real machines and
+verify that the destination queues the second job when only one fits.
+Check GPU readings against a physical device before relying on them.

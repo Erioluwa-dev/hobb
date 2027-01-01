@@ -582,10 +582,11 @@ func TestARefusalNamesTheJobItKeepsRoomFor(t *testing.T) {
 	b.slice(e, map[string]string{"memory.current": fmt.Sprint(gib)})
 	start, looked := b.now, false
 	var early, late error
+	earlyTried := false
 	b.onSleep = func() {
 		switch at := b.now.Sub(start); {
-		case at == time.Minute:
-			b.cgroups[shell] = own
+		case at >= time.Minute && !earlyTried:
+			earlyTried, b.cgroups[shell] = true, own
 			early = e.Enter(shell, id, 0)
 		case at >= 12*time.Minute && !looked:
 			looked, b.cgroups[shell] = true, own
@@ -812,5 +813,95 @@ func TestANestedRunWithoutStrictKeepsItsOuterLimits(t *testing.T) {
 				t.Errorf("err = %v, job %+v, outer %+v, %d new calls", err, in, outer, len(b.calls)-calls)
 			}
 		})
+	}
+}
+
+// A short job queued behind an active one looks again at once, not only after
+// the full second it used to sleep.
+func TestAShortJobQueuedBehindAnActiveOneRetriesQuickly(t *testing.T) {
+	b, e := newRunBox(t)
+	if _, err := e.Start(job1, want("session-a", 4*gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	start := b.now
+	var pauses []time.Duration
+	b.onSleep = func() {
+		pauses = append(pauses, b.now.Sub(start))
+		b.dead[job1] = true // the active job ends before the first retry
+	}
+	r := want("session-b", gib, 1)
+	r.Wait = 5 * time.Second
+	if _, err := e.Start(job2, r, nil); err != nil {
+		t.Fatal(err)
+	}
+	if waited := b.now.Sub(start); waited != 50*time.Millisecond || !slices.Equal(pauses, []time.Duration{50 * time.Millisecond}) {
+		t.Errorf("started after %v, pauses %v, want 50ms once", waited, pauses)
+	}
+}
+
+// Retries back off from 50ms to the old second without passing the deadline.
+func TestRetryWaitsBackOffAndStopAtTheDeadline(t *testing.T) {
+	b, e := newRunBox(t)
+	if _, err := e.Start(job1, want("session-a", 4*gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	start := b.now
+	var gaps []time.Duration
+	var last time.Time = start
+	b.onSleep = func() {
+		gaps = append(gaps, b.now.Sub(last))
+		last = b.now
+	}
+	r := want("session-b", gib, 1)
+	r.Wait = 5 * time.Second
+	_, err := e.Start(job2, r, nil)
+	refused(t, err, "within 5s")
+	want := []time.Duration{
+		50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond,
+		400 * time.Millisecond, 800 * time.Millisecond, time.Second, time.Second,
+		time.Second, 450 * time.Millisecond,
+	}
+	if !slices.Equal(gaps, want) {
+		t.Errorf("pauses %v, want %v", gaps, want)
+	}
+	if waited := b.now.Sub(start); waited != 5*time.Second {
+		t.Errorf("gave up after %v, want 5s", waited)
+	}
+	if got, err := e.Budget(0); err != nil || len(got.Waiting) != 0 {
+		t.Errorf("still waiting: %+v, %v", got, err)
+	}
+}
+
+// One launch reads the boot id once, not again for the ledger lookups it does.
+func TestStartReadsBootOnce(t *testing.T) {
+	_, e := newRunBox(t)
+	if _, err := e.Start(job1, want("session-a", gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	boot := e.Boot
+	reads := 0
+	e.Boot = func() string {
+		reads++
+		return boot()
+	}
+	if _, err := e.Start(job2, want("session-b", gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 {
+		t.Errorf("Boot called %d times, want 1", reads)
+	}
+}
+
+// A start that is refused after checking room asks the manager root only once.
+func TestARefusalDoesNotAskTheManagerRootAgain(t *testing.T) {
+	b, e := newRunBox(t)
+	if _, err := e.Start(job1, want("session-a", 4*gib, 1), nil); err != nil {
+		t.Fatal(err)
+	}
+	before := b.roots
+	_, err := e.Start(job2, want("session-b", gib, 1), nil)
+	refused(t, err, "no room")
+	if got := b.roots - before; got != 1 {
+		t.Errorf("Root called %d times, want 1", got)
 	}
 }

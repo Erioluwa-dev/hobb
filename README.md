@@ -37,9 +37,81 @@ and runs the command without them. Add `--require-limits` when a command
 must not run without limits: hobb then prints `NOT started` and exits 69
 if it cannot set or verify them, and it does not retry automatically.
 Verification reads the job's `memory.max` and CPU weight, not a hard CPU
-quota. Code 75 still means no room within `--wait`. A command that does
+quota. Code 75 still means no room within `--wait`. With `--auto`, code 78 means
+no reservation could be picked and nothing started. A command that does
 start keeps its own exit code. Without the flag, the fallback is unchanged.
 [How the shared budget works](docs/details.md#one-budget-for-every-agent).
+
+## Opt-in memory estimates
+
+`hobb estimate` suggests a memory reservation for a command from earlier runs.
+Estimate history is off by default: only `hobb run --learn` saves an estimate
+sample, and `hobb estimate` only reads. It never runs the command, and it never
+writes.
+
+```bash
+hobb run --learn --cache warm --mem 512M --require-limits -- go test -count=1 .
+hobb estimate --json --cache warm -- go test -count=1 .
+```
+
+`--cache` is the cache state you choose for the run: `unknown`, `cold` or `warm`.
+Each is kept separately, and none falls back to another. `--learn` records the
+run's peak memory and CPU time after it ends, including failed runs, but only
+when hobb ran it in its own memory scope. Learning currently needs Linux, a
+reachable systemd manager and the kernel's `memory.peak` file; elsewhere a run
+records nothing. That `peak` includes page cache, so it is not a working-set
+figure. The stored key is an unsalted hash of the directory and command: anyone
+who can read the state folder can confirm a guessed directory by hashing it,
+and path aliases such as symlinks get different keys and split the history.
+`hobb estimate` prints the observed range and a suggested reserve, or why it
+cannot. A suggestion needs five successful, measured, uncapped runs, and is
+refused after a recent capped run or when the peak varies too widely.
+
+### Reserve memory automatically on Linux
+
+After at least five comparable successful runs, try the experimental mode.
+
+```bash
+hobb run --auto --learn --cache warm --cpus 1 --max 512M -- go test -count=1 .
+```
+
+Hobb uses the estimate for the reservation. You still choose the CPU count,
+cache state and hard memory limit. Use a limit that can cover a larger run.
+Hobb refuses to start if the estimate is missing, exceeds the limit, or
+if Linux cannot enforce the limits. It prints `NOT started` and exits 78
+when it cannot pick a reservation: the working folder is unknown, the
+command is not supported, the history cannot be read, there is no trusted
+estimate, or the estimate is above `--max`. Limits that cannot be enforced
+exit 69, and no room within `--wait` exits 75. A command that starts returns
+its own code. Use an explicit `--mem` instead of
+`--auto` to collect more samples. Omit `--learn` to leave history unchanged.
+
+Estimate history covers only fixed command types, in one folder
+and one cache state; flags and arguments are not grouped separately. Samples
+hold numbers only, and a key keeps its latest 64. See
+[command memory estimates](docs/details.md#command-memory-estimates) for the
+supported commands, stored units and removal.
+
+## Which machine has room for a build?
+
+If your workstation and build server both run Hobb on Linux, compare their
+free memory and CPUs before choosing where to run a job. Replace `buildbox`
+with a trusted SSH alias.
+
+```bash
+{
+  hobb fleet snapshot --host local
+  ssh buildbox hobb fleet snapshot --host buildbox
+} | hobb fleet choose --mem 1G --cpus 1
+```
+
+The result is a host name. Exit 75 means no fresh report showed enough
+capacity. A snapshot expires after 30 seconds and reserves nothing. On the
+selected machine, run `hobb run --require-limits --mem 1G --cpus 1 -- go test ./...`
+to check again and reserve the resources before starting.
+
+See [fleet capacity](docs/details.md#fleet-capacity) for GPU memory,
+disk activity and JSON output.
 
 ## What it does by itself
 
@@ -67,7 +139,27 @@ at night while everyone sleeps.
 
 ## Install
 
-You need Linux with systemd and [Go](https://go.dev/dl/) 1.27 or later.
+### Preview binaries
+
+On Linux with Bash, Python 3 and the Go version in `go.mod`, run
+`bash scripts/package.sh preview ./dist` to build six CLI archives and
+`SHA256SUMS`. Use a fresh output directory for each build.
+
+Choose `amd64` for Intel or AMD x64 and `arm64` for ARM64. The macOS
+archive uses the name `darwin`. Compare the archive digest to the checksum
+you received through a trusted channel. Use `sha256sum` on Linux,
+`shasum -a 256` on macOS or `Get-FileHash` in PowerShell.
+
+Extract into a new directory. Run `./hobb help` and `./hobb doctor` there
+before replacing an existing binary. On Windows run `.\hobb.exe help`
+and `.\hobb.exe doctor`. Keep your old binary until you verify the upgrade.
+These unsigned previews contain the CLI, license and README. Use the source
+installer for the watcher and agent integrations.
+
+### Source installation
+
+Installing from source needs Go 1.27 or later. Full runtime features need
+Linux with systemd. See [Platforms](#platforms) for the full matrix.
 
 **One command** sets up everything:
 
@@ -124,8 +216,20 @@ In auto and bypass permission modes that is all. In the other modes, heavy
 commands are left alone until you
 [allow two lines in your settings](docs/details.md#which-commands-get-grouped-and-permission-modes).
 
-On Windows, `install.ps1` installs the commands that work there: `ps`, `port`,
-`kill`, `du`, `ask` and `claim`.
+On Windows, `install.ps1` builds the binary and installs the supported
+commands. See [Platforms](#platforms).
+
+## Platforms
+
+| Platform | What works |
+|---|---|
+| Linux | The full CLI runs here. Resource limits need systemd and the cgroup v2 CPU and memory controllers. |
+| Windows | The installer supports `doctor`, `ps`, `port`, `kill`, `du`, `ask` and `claim`. Hobb checks process identity through Windows handles. |
+| WSL | Hobb checks for WSL and reports whether it can reach systemd. We have not tested it inside WSL. |
+| macOS | We cross-compile for Intel and Apple silicon. Native operation is untested. Hobb refuses to terminate processes on macOS. |
+
+Run [`hobb doctor --json`](docs/details.md#doctor) to check a machine before
+starting a job. Use `hobb run --require-limits` when the job must have limits.
 
 ## Use it yourself
 
@@ -140,6 +244,7 @@ hobb limit <pid>        # make a job yield CPU; --undo takes it off
 hobb worktrees --size   # who uses each worktree, and what it would free
 hobb reclaim            # what could be deleted, biggest first
 hobb health             # disk, memory, pressure and failed services
+hobb doctor             # read-only checks: OS/arch, WSL, git, systemd, cgroup v2; never starts jobs
 hobb help               # everything else
 ```
 
@@ -150,6 +255,13 @@ real time. The photo build waits until the tests end. The heavy jobs are stand-i
 that only use CPU and memory. Click for the full-size video.*
 
 `kill`, `limit` and `archive` show their plan first and act with `--yes`.
+
+`hobb doctor --json` reports missing tools without starting a job. A successful
+probe cannot verify the settings Linux will apply to a specific job. To check
+the memory limit and CPU weight before launch, use
+`hobb run --require-limits --mem 1G --cpus 1 -- <command>`. Exit 69 with
+`NOT started` means Hobb could not set or verify the limits.
+[Doctor details](docs/details.md#doctor).
 
 Agents get the same through MCP, plus a way to ask each other before stopping a
 server.
@@ -175,6 +287,17 @@ for the rest nothing happens by itself. In a sandbox such as Codex's,
 | Hooks, skill and MCP tools | `claude plugin uninstall hobb@hobb` |
 
 ## How well it works
+
+In a [follow-up Linux test](bench/results/launch/README.md) with 200 idle
+processes, median launch time with verified limits fell from 23.76 ms to
+20.31 ms. On a lightly loaded machine the change had little effect on
+Go test throughput. All 1,152 timed jobs finished.
+
+The [queue benchmark](bench/results/queue/README.md) ran 512 short Go tests.
+With eight workers on four logical CPUs, the median time for a batch of
+eight managed jobs fell from 1.27 seconds to 0.62 seconds. Unmanaged jobs
+took 0.42 seconds in the second trial. The change did not improve the
+smaller worker counts.
 
 On a shared four-core Linux machine, the median time for a repeated `agents`
 request fell from 254 ms to 26 ms. The MCP server uses recent CPU readings
@@ -202,7 +325,8 @@ It is young. It runs on its author's server, where capping and archiving have
 worked in real sessions. Slowing a CPU hog without being asked has so far run only
 in tests and dry runs. Claude Code and Codex have used it for real work; the other
 agents named above have not. Every change is tested on Linux and Windows, with a real
-install on each. macOS has not been tried. The replay check gets all 55
+install on each. macOS builds only and has no runtime support; see
+[Platforms](#platforms). The replay check gets all 55
 made-up situations right, including 13 of 13 alert cases. These are synthetic
 decision tests, separate from real reliability.
 

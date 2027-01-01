@@ -61,7 +61,8 @@ func TestRunAutoRequiresExplicitMaxCPUsKnownCacheAndNoMem(t *testing.T) {
 }
 
 func TestRunAutoRefusesWithoutTrustedEstimateOrOverMax(t *testing.T) {
-	fakeCommand(t, "go", "exit 0")
+	ran := filepath.Join(t.TempDir(), "ran")
+	fakeCommand(t, "go", `printf x >>"`+ran+`"`)
 	dir := t.TempDir()
 	t.Chdir(dir)
 	for _, tc := range []struct {
@@ -75,7 +76,7 @@ func TestRunAutoRefusesWithoutTrustedEstimateOrOverMax(t *testing.T) {
 			name: "insufficient samples",
 			seed: func(t *testing.T) { seedEstimate(t, dir, "warm", 4) },
 			args: []string{"--auto", "--cache", "warm", "--max", "2G", "--cpus", "2", "--", "go", "test", "./..."},
-			code: 2, says: "at least 5",
+			code: 78, says: "at least 5",
 		},
 		{
 			name: "recent capped run",
@@ -84,7 +85,7 @@ func TestRunAutoRefusesWithoutTrustedEstimateOrOverMax(t *testing.T) {
 				recordAuto(t, dir, "cold", estimate.Sample{Peak: 1 << 30, Success: true, Capped: true})
 			},
 			args: []string{"--auto", "--cache", "cold", "--max", "2G", "--cpus", "2", "--", "go", "test", "./..."},
-			code: 2, says: "no reservation",
+			code: 78, says: "no reservation",
 		},
 		{
 			name: "variable demand",
@@ -98,19 +99,19 @@ func TestRunAutoRefusesWithoutTrustedEstimateOrOverMax(t *testing.T) {
 				)
 			},
 			args: []string{"--auto", "--cache", "warm", "--max", "4G", "--cpus", "2", "--", "go", "test", "./..."},
-			code: 2, says: "variable demand",
+			code: 78, says: "variable demand",
 		},
 		{
 			name: "over max",
 			seed: func(t *testing.T) { seedEstimate(t, dir, "warm", 5) },
 			args: []string{"--auto", "--cache", "warm", "--max", "1G", "--cpus", "2", "--", "go", "test", "./..."},
-			code: 2, says: "--max",
+			code: 78, says: "--max",
 		},
 		{
 			name: "unsupported command",
 			seed: func(t *testing.T) {},
 			args: []string{"--auto", "--cache", "warm", "--max", "2G", "--cpus", "2", "--", "go", "vet", "./..."},
-			code: 2, says: "--auto",
+			code: 78, says: "--auto",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -130,7 +131,8 @@ func TestRunAutoRefusesWithoutTrustedEstimateOrOverMax(t *testing.T) {
 
 func TestRunAutoRefusesCorruptHistoryWithoutLaunch(t *testing.T) {
 	t.Setenv("HOBB_HOME", t.TempDir())
-	fakeCommand(t, "go", "exit 0")
+	ran := filepath.Join(t.TempDir(), "ran")
+	fakeCommand(t, "go", `printf x >>"`+ran+`"`)
 	dir := t.TempDir()
 	t.Chdir(dir)
 	key, err := estimate.Key(dir, []string{"go", "test", "./..."}, "warm")
@@ -149,8 +151,33 @@ func TestRunAutoRefusesCorruptHistoryWithoutLaunch(t *testing.T) {
 	}
 	f := &fakeBudget{}
 	code, _, errs := runs(t, f, "--auto", "--cache", "warm", "--max", "2G", "--cpus", "2", "--", "go", "test", "./...")
-	if code == 0 || len(f.asked) != 0 || !strings.Contains(errs, "NOT started") || !strings.Contains(errs, "--auto") {
+	if code != 78 || len(f.asked) != 0 || !strings.Contains(errs, "NOT started") || !strings.Contains(errs, "--auto") || !strings.Contains(errs, "pass --mem") {
 		t.Errorf("exit %d, asked %d, said %q", code, len(f.asked), errs)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the command ran: %v", err)
+	}
+}
+
+func TestRunAutoRefusesUnknownWorkingDirectory(t *testing.T) {
+	t.Setenv("HOBB_HOME", t.TempDir())
+	ran := filepath.Join(t.TempDir(), "ran")
+	fakeCommand(t, "go", `printf x >>"`+ran+`"`)
+	dir := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeBudget{}
+	code, _, errs := runs(t, f, "--auto", "--cache", "warm", "--max", "2G", "--cpus", "2", "--", "go", "test", "./...")
+	if code != 78 || len(f.asked) != 0 || !strings.Contains(errs, "working directory") || !strings.Contains(errs, "NOT started") || !strings.Contains(errs, "pass --mem") {
+		t.Errorf("exit %d, asked %d, said %q", code, len(f.asked), errs)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the command ran: %v", err)
 	}
 }
 

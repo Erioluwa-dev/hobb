@@ -48,8 +48,10 @@ down what the job needs, waits its turn, and starts it in a group of its own:
 - With `--require-limits`, a limit setup failure says `NOT started` and exits
   69. This is a setup failure, not a busy machine. hobb does not retry it
   automatically. Without the flag, hobb warns and runs the command as before.
+- With `--auto`, if no reservation can be picked, it says `NOT started` and
+  exits 78. See [automatic reservations](#automatic-reservations-and-queue-estimates).
 - A command that starts returns its own exit code, which can be any child
-  code, not only 69 or 75.
+  code, not only 69, 75 or 78.
 - Afterwards it says when the job needed much more or much less than was kept, or
   hardly worked at all: a command that only waits for others needs no `hobb run`.
 
@@ -108,6 +110,19 @@ Use `--cache warm` or `--cache cold`. The command checks the estimate once
 before it queues. A reservation can be smaller than the hard limit. Changes
 in arguments can change demand even when the command type stays the same.
 A job can still hit its cap.
+
+`--auto` prints `NOT started` and exits 78 when it cannot pick a reservation:
+
+- the working directory is unknown
+- the command type is not supported
+- the recorded history cannot be read
+- there is no trusted estimate
+- the estimate is above `--max`
+
+Pass `--mem` instead of `--auto` to run without an estimate. For the last case
+you can also raise `--max`. Wrong flag use exits 2, no room within `--wait`
+exits 75 and limits that cannot be set or verified exit 69. A command that
+starts returns its own code, which can be any number, including 78.
 
 When holders provide `--for`, `hobb budget` can estimate when enough CPU
 and memory will be free for the first waiting job. JSON reports

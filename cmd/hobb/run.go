@@ -32,6 +32,10 @@ const (
 	// command did not start: sysexits' EX_UNAVAILABLE, distinct from a busy
 	// machine's 75.
 	exitNoLimits = 69
+	// The exit code that says --auto could not pick a reservation and the
+	// command did not start: sysexits' EX_CONFIG, distinct from the command's
+	// own 1 and 2.
+	exitNoEstimate = 78
 	// A shorter job says too little about what the next one needs.
 	hintAfter = 10 * time.Second
 	hintFrom  = 1 << 30
@@ -241,27 +245,27 @@ func (r runner) run(args []string) int {
 func (r runner) applyAuto(req *scope.Request, cache string, args []string) int {
 	dir, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot determine the working directory")
-		return 1
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot determine the working directory; pass --mem <size> instead of --auto")
+		return exitNoEstimate
 	}
 	key, err := estimate.Key(dir, args, cache)
 	if err != nil {
-		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot use an estimate for this command; it is not supported or is invalid")
-		return 2
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot use an estimate for this command; it is not supported or is invalid; pass --mem <size> instead of --auto")
+		return exitNoEstimate
 	}
 	samples, err := estimate.Load(key)
 	if err != nil {
-		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot read recorded estimate history")
-		return 1
+		fmt.Fprintln(r.stderr, "hobb run: NOT started: --auto cannot read recorded estimate history; pass --mem <size> instead of --auto")
+		return exitNoEstimate
 	}
 	f := estimate.Predict(samples)
 	if f.Reserve == 0 {
-		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto has no trusted memory estimate: %s\n", f.Reason)
-		return 2
+		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto has no trusted memory estimate: %s; pass --mem <size> instead of --auto\n", f.Reason)
+		return exitNoEstimate
 	}
 	if f.Reserve > req.Max {
-		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto estimate reserve %s is above --max %s\n", scope.Size(f.Reserve), scope.Size(req.Max))
-		return 2
+		fmt.Fprintf(r.stderr, "hobb run: NOT started: --auto estimate reserve %s is above --max %s; raise --max, or pass --mem <size> instead of --auto\n", scope.Size(f.Reserve), scope.Size(req.Max))
+		return exitNoEstimate
 	}
 	req.Memory = f.Reserve
 	return 0

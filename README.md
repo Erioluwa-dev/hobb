@@ -37,7 +37,8 @@ and runs the command without them. Add `--require-limits` when a command
 must not run without limits: hobb then prints `NOT started` and exits 69
 if it cannot set or verify them, and it does not retry automatically.
 Verification reads the job's `memory.max` and CPU weight, not a hard CPU
-quota. Code 75 still means no room within `--wait`. A command that does
+quota. Code 75 still means no room within `--wait`. With `--auto`, code 78 means
+no reservation could be picked and nothing started. A command that does
 start keeps its own exit code. Without the flag, the fallback is unchanged.
 [How the shared budget works](docs/details.md#one-budget-for-every-agent).
 
@@ -77,7 +78,12 @@ hobb run --auto --learn --cache warm --cpus 1 --max 512M -- go test -count=1 .
 Hobb uses the estimate for the reservation. You still choose the CPU count,
 cache state and hard memory limit. Use a limit that can cover a larger run.
 Hobb refuses to start if the estimate is missing, exceeds the limit, or
-if Linux cannot enforce the limits. Use an explicit `--mem` instead of
+if Linux cannot enforce the limits. It prints `NOT started` and exits 78
+when it cannot pick a reservation: the working folder is unknown, the
+command is not supported, the history cannot be read, there is no trusted
+estimate, or the estimate is above `--max`. Limits that cannot be enforced
+exit 69, and no room within `--wait` exits 75. A command that starts returns
+its own code. Use an explicit `--mem` instead of
 `--auto` to collect more samples. Omit `--learn` to leave history unchanged.
 
 Estimate history covers only fixed command types, in one folder

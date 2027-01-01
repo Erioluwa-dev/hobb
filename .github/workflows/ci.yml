@@ -72,6 +72,11 @@ jobs:
           test ! -e "$HOME/.local/bin/hobb"
       - name: Self-test test guard
         run: python3 scripts/check_tests_test.py
+      - name: Test benchmark scripts
+        run: |
+          python3 bench/test_throughput.py
+          python3 bench/test_admit_bench.py
+          python3 bench/test_phase1_soak.py
       - name: Guard against weakened tests
         if: github.event_name == 'pull_request'
         run: python3 scripts/check-tests.py . "${{ github.event.pull_request.base.sha }}" HEAD
@@ -97,6 +102,8 @@ jobs:
               test -s "$out"
             done
           done
+      - name: Test packaging script
+        run: bash scripts/package_test.sh
 
   windows:
     runs-on: windows-latest

@@ -47,7 +47,7 @@ const usage = `usage:
   hobb budget [--json]       how much CPU and memory you may use now, who holds what, and who waits
   hobb estimate [--json] [--cache unknown|cold|warm] -- <command>
                                   predict the command's memory from recorded runs; only reads, never runs
-                                  the command or writes, and explains when history is not enough;
+                                  the command or writes, and explains when history is not enough
   hobb fleet snapshot --host <name> [--gpu] [--disk]
                                   one JSON snapshot of this host's free capacity
   hobb fleet choose --mem <size> --cpus <n> [--gpu-mem <size>] [--json]
@@ -58,7 +58,8 @@ const usage = `usage:
                                   exit 75 means no room within --wait (90s) and it was not started;
                                   --require-limits refuses to run if limits cannot be set or verified (exit 69);
                                   --learn records the run's measured peak and CPU time for hobb estimate;
-                                  --auto uses the learned reserve as --mem and always requires --max, --cpus, a known --cache and strict limits
+                                  --auto uses the learned reserve as --mem and always requires --max, --cpus, a known --cache and strict limits;
+                                  exit 78 means --auto could not pick a reservation and it was not started
   hobb connect [--remove] [--yes]
                                   teach Codex, Command Code, Mistral Vibe and other agents to use hobb
   hobb admit --json --pid <n> --id <text> | --release <lease>

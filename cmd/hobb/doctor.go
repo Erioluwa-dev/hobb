@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -36,6 +37,16 @@ type DoctorCgroupV2 struct {
 	CPU         bool     `json:"cpu"`
 	Memory      bool     `json:"memory"`
 	Error       string   `json:"error,omitempty"`
+	// For a normal user, Controllers, CPU and Memory describe the user
+	// manager. These two fields are set only for that case.
+	RootControllers   []string `json:"root_controllers,omitempty"`
+	UserManagerCgroup string   `json:"user_manager_cgroup,omitempty"`
+}
+
+// notDelegated reports a controller that the root cgroup has but the user
+// manager lacks.
+func (c DoctorCgroupV2) notDelegated(name string) bool {
+	return c.UserManagerCgroup != "" && c.Error == "" && slices.Contains(c.RootControllers, name)
 }
 
 type DoctorPrerequisites struct {
@@ -199,11 +210,19 @@ func doctorMissing(rep DoctorReport) []string {
 		msg += ")"
 		missing = append(missing, msg)
 	} else {
-		if !rep.Prerequisites.CPUController {
-			missing = append(missing, "cgroup v2 cpu controller")
-		}
-		if !rep.Prerequisites.MemoryController {
-			missing = append(missing, "cgroup v2 memory controller")
+		for _, c := range []struct {
+			ok   bool
+			name string
+		}{{rep.Prerequisites.CPUController, "cpu"}, {rep.Prerequisites.MemoryController, "memory"}} {
+			switch {
+			case c.ok:
+			case rep.CgroupV2.notDelegated(c.name):
+				missing = append(missing, "cgroup v2 "+c.name+" controller (not delegated to the user manager)")
+			case rep.CgroupV2.Error != "":
+				missing = append(missing, "cgroup v2 "+c.name+" controller ("+rep.CgroupV2.Error+")")
+			default:
+				missing = append(missing, "cgroup v2 "+c.name+" controller")
+			}
 		}
 	}
 	return missing
@@ -225,6 +244,9 @@ func doctorNextStep(rep DoctorReport) string {
 		}
 	}
 	if !rep.PrerequisitesMet {
+		if rep.Prerequisites.CgroupV2 && (rep.CgroupV2.notDelegated("cpu") || rep.CgroupV2.notDelegated("memory")) {
+			return "Delegate the controllers to the user manager. Create /etc/systemd/system/user@.service.d/delegate.conf with `[Service]` and `Delegate=pids memory cpu`, run `sudo systemctl daemon-reload`, then log in again (or reboot). After that, " + check + notProven
+		}
 		if rep.WSL && !rep.Prerequisites.Systemd {
 			return "WSL detected: set [boot] systemd=true in /etc/wsl.conf, restart WSL, and fix other missing prerequisites. Then " + check + notProven
 		}
@@ -269,6 +291,9 @@ func writeDoctorText(w io.Writer, rep DoctorReport) {
 	} else {
 		fmt.Fprintf(w, "cgroup v2: mounted; controllers: %s; cpu: %s; memory: %s\n",
 			strings.Join(rep.CgroupV2.Controllers, " "), yesNo(rep.CgroupV2.CPU), yesNo(rep.CgroupV2.Memory))
+		if rep.CgroupV2.Error != "" {
+			fmt.Fprintf(w, "cgroup v2 error: %s\n", rep.CgroupV2.Error)
+		}
 	}
 	if rep.PrerequisitesMet {
 		fmt.Fprintln(w, "prerequisites: met")

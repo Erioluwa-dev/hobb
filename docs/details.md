@@ -211,6 +211,29 @@ controllers. It exits 0 even when prerequisites are missing; bad arguments
 exit 2. Root checks the system manager, other users check the user manager.
 Outside Linux it marks systemd and cgroup v2 as inapplicable.
 
+Root reads `/sys/fs/cgroup/cgroup.controllers`. Other users also run
+`systemctl --user show --property=Version --property=ControlGroup --no-pager`
+(3 second bound) to find the user manager's cgroup. The `ControlGroup` value is
+used only if it is an absolute, clean path other than `/`. Otherwise doctor uses
+`/user.slice/user-<uid>.slice/user@<uid>.service`. The cpu and memory checks
+then read `cgroup.controllers` in that cgroup, because jobs of a normal user
+only get the controllers delegated to the user manager. Mounted still comes from
+the root file. If the user manager file cannot be read, `mounted` stays true,
+`cpu` and `memory` are false, and `error` says why.
+
+Before systemd 252, `user@.service` delegates only `pids memory`, so cpu is
+missing and `hobb run --require-limits` exits 69. Doctor then reports the
+controller as not delegated to the user manager. To fix it, create
+`/etc/systemd/system/user@.service.d/delegate.conf`:
+
+```ini
+[Service]
+Delegate=pids memory cpu
+```
+
+Then run `sudo systemctl daemon-reload` and log in again (or reboot). Doctor
+never changes these files.
+
 A machine can have the required tools and still fail to apply job limits.
 `prerequisites_met` only reports that the checks passed. `enforcement_proven`
 is always false because doctor starts no job. To verify the memory limit and CPU weight before launching a command, run:
@@ -232,7 +255,7 @@ Without `--require-limits`, hobb warns and runs the command without limits.
 | `wsl` | True when WSL is detected from `WSL_DISTRO_NAME`, `WSL_INTEROP`, `/proc/version` or `/proc/sys/kernel/osrelease`. |
 | `git` | `available`, `path`, `version`, `error`. |
 | `systemd` | `applicable`, `manager`, `reachable`, `version`, `error`. |
-| `cgroup_v2` | `applicable`, `mounted`, `controllers`, `cpu`, `memory`, `error`. |
+| `cgroup_v2` | `applicable`, `mounted`, `controllers`, `cpu`, `memory`, `error`. For a normal user, `controllers`, `cpu` and `memory` describe the user manager, and `root_controllers` and `user_manager_cgroup` are added. |
 | `prerequisites` | Booleans for `linux`, `git`, `systemd`, `cgroup_v2`, `cpu_controller` and `memory_controller`. |
 | `prerequisites_met` | True only when every prerequisite is true. |
 | `enforcement_proven` | Always false. |

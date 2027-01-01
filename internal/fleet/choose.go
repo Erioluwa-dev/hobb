@@ -26,23 +26,55 @@ type Snapshot struct {
 	DiskWrite *uint64   `json:"disk_write_bytes_per_sec"`
 }
 
-func Choose(in []Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (string, error) {
+// SkipReason says why Choose set a snapshot aside before ranking.
+type SkipReason int
+
+const (
+	// SkipClockAhead means the snapshot is stamped more than 2 s ahead of now.
+	SkipClockAhead SkipReason = iota + 1
+	// SkipTooOld means the snapshot is more than 30 s old.
+	SkipTooOld
+)
+
+// Skipped names a host whose snapshot was not considered. Offset is how far
+// the timestamp is ahead of now (SkipClockAhead) or how old it is (SkipTooOld),
+// rounded up to whole seconds.
+type Skipped struct {
+	Host   string
+	Reason SkipReason
+	Offset time.Duration
+}
+
+// Choose picks a host. Snapshots with a bad shape, a duplicate host or
+// impossible numbers are an error. Snapshots with a clock too far ahead or
+// that are too old are skipped and reported, in input order.
+func Choose(in []Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (string, []Skipped, error) {
 	if len(in) < 1 || len(in) > maxHosts {
-		return "", fmt.Errorf("fleet snapshot count %d outside 1..%d", len(in), maxHosts)
+		return "", nil, fmt.Errorf("fleet snapshot count %d outside 1..%d", len(in), maxHosts)
 	}
 	if cpus < 0 {
-		return "", errors.New("requested cpus must not be negative")
+		return "", nil, errors.New("requested cpus must not be negative")
 	}
 
+	var skipped []Skipped
+	usable := make([]bool, len(in))
 	seen := make(map[string]struct{}, len(in))
 	for i, s := range in {
-		if err := validate(s, now); err != nil {
-			return "", fmt.Errorf("snapshot %d (%q): %w", i, s.Host, err)
+		if err := validate(s); err != nil {
+			return "", nil, fmt.Errorf("snapshot %d (%q): %w", i, s.Host, err)
 		}
 		if _, ok := seen[s.Host]; ok {
-			return "", fmt.Errorf("duplicate host alias %q", s.Host)
+			return "", nil, fmt.Errorf("duplicate host alias %q", s.Host)
 		}
 		seen[s.Host] = struct{}{}
+		switch age := now.Sub(s.At); {
+		case age < -maxClockAhead:
+			skipped = append(skipped, Skipped{s.Host, SkipClockAhead, ceilSecond(-age)})
+		case age > maxAge:
+			skipped = append(skipped, Skipped{s.Host, SkipTooOld, ceilSecond(age)})
+		default:
+			usable[i] = true
+		}
 	}
 
 	var (
@@ -51,8 +83,8 @@ func Choose(in []Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (
 		bestCPU int
 		found   bool
 	)
-	for _, s := range in {
-		if now.Sub(s.At) > maxAge {
+	for i, s := range in {
+		if !usable[i] {
 			continue
 		}
 		if s.Waiting != 0 {
@@ -71,20 +103,21 @@ func Choose(in []Snapshot, now time.Time, memory uint64, cpus int, gpu uint64) (
 		}
 	}
 	if !found {
-		return "", nil
+		return "", skipped, nil
 	}
-	return best, nil
+	return best, skipped, nil
 }
 
-func validate(s Snapshot, now time.Time) error {
+func ceilSecond(d time.Duration) time.Duration {
+	return (d + time.Second - 1) / time.Second * time.Second
+}
+
+func validate(s Snapshot) error {
 	if err := ValidateHost(s.Host); err != nil {
 		return err
 	}
 	if s.At.IsZero() {
 		return errors.New("timestamp is zero")
-	}
-	if now.Sub(s.At) < -maxClockAhead {
-		return errors.New("timestamp is in the future")
 	}
 	if s.Total == 0 {
 		return errors.New("total memory must be positive")

@@ -120,10 +120,18 @@ func fleetChooseCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) in
 		fmt.Fprintf(stderr, "hobb fleet choose: %v\n", err)
 		return 2
 	}
-	host, err := fleetChoose(snaps, fleetNow(), memory, *cores, gpu)
+	host, skipped, err := fleetChoose(snaps, fleetNow(), memory, *cores, gpu)
 	if err != nil {
 		fmt.Fprintf(stderr, "hobb: %v\n", err)
 		return 2
+	}
+	for _, s := range skipped {
+		switch s.Reason {
+		case fleet.SkipClockAhead:
+			fmt.Fprintf(stderr, "hobb: skipped %s: its clock is %ds ahead of this machine\n", s.Host, int64(s.Offset/time.Second))
+		case fleet.SkipTooOld:
+			fmt.Fprintf(stderr, "hobb: skipped %s: its snapshot is %ds old, over the 30s limit (or its clock is behind)\n", s.Host, int64(s.Offset/time.Second))
+		}
 	}
 	if host == "" {
 		fmt.Fprintln(stderr, "hobb: no host fits")

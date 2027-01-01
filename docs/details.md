@@ -286,8 +286,13 @@ elsewhere or on failure both rates are `null`. Disk rates are information only:
 the selected host name. With `--json`, it prints the result as JSON instead.
 It exits 75 and prints no host when none fit.
 
-A snapshot is ignored when it is older than 30 seconds. Timestamps up to 2
-seconds ahead of the local clock are tolerated; further ahead is rejected.
+A snapshot is skipped when it is older than 30 seconds, or when its timestamp
+is more than 2 seconds ahead of the local clock. The other hosts are still
+considered. For each skipped host, `choose` prints one line to stderr that
+names the host and the reason. Stdout and `--json` output do not change. A
+zero timestamp, a bad or duplicate host name, impossible numbers (even on a
+skipped host), a malformed or blank line, or more than 128 snapshots is still
+an error and exits 2.
 Hosts with `waiting` above zero are skipped, so queued hosts are not offered.
 A host fits when it has at least the requested free memory and free CPUs, and,
 when `--gpu-mem` is set, at least that much free memory on a single GPU. A
